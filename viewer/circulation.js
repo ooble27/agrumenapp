@@ -139,7 +139,7 @@ export function trajet({ net, alt, scene, camera, controles, chercher, redessine
 
   const volant = conduire({ net, alt, scene, camera, controles, stopVol, ...reste,
     fini() { $('trajet').hidden = !document.body.hasAttribute('data-trajet'); moi.visible = false; if (etat.r && !$('trajet').hidden) cadrer(etat.r.points); else { const q = volant.e.pose; if (q) cadrer([[q.x - 60, q.y - 60], [q.x + 60, q.y + 60]]); } redessiner(); },
-    echecGps() { if ($('trajet').hidden) $('reponse').textContent = 'Position indisponible. Autorisez la localisation, ou choisissez un itinéraire.'; else dire(REFUS); },
+    echecGps() { if ($('trajet').hidden) $('reponse').textContent = 'Position indisponible. Autorisez la localisation, ou choisissez un itinéraire et roulez en aperçu.'; else dire(REFUS); },
     recalculer(p) { const a = net.accrocher(...p, mode()), b = net.accrocher(...bouts.a.p, mode()), r = a && b && net.itineraire(a, b, mode()); if (r) { bouts.de = { p, nom: 'Ma position' }; $('t-de').value = 'Ma position'; etat.r = r; tracer(); } return r; } });
   const arreter = () => volant.arreter();
   const partir = (m, r) => { if (m !== 'libre' && !r) return; $('trajet').hidden = true; volant.demarrer(m, r, mode() === PIED && !!r); redessiner(); };
