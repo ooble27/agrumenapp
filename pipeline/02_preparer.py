@@ -86,7 +86,8 @@ bat = bat[bat.representative_point().within(commune)].copy()
 bat["source"] = bat.sources.map(lambda s: s[0]["dataset"]).map({
     "OpenStreetMap": "osm", "Google Open Buildings": "google", "Microsoft ML Buildings": "microsoft"})
 bat["nom"] = bat.names.map(nom)
-bat = bat[["geometry", "source", "nom", "height", "num_floors"]].reset_index(drop=True)
+bat["classe"] = bat["class"]
+bat = bat[["geometry", "source", "nom", "classe", "height", "num_floors"]].reset_index(drop=True)
 couverture_overture = (detecte & masque(bat.geometry)).sum() / detecte.sum()
 
 ggl = pd.read_csv(BRUT / "google_v3.csv")
@@ -122,13 +123,16 @@ cand = cand[[len(arbre.query(g, predicate="intersects")) == 0 for g in cand.geom
 bat = pd.concat([bat, cand[["geometry"]].assign(source="google+")], ignore_index=True)
 
 # --- Hauteurs --------------------------------------------------------------
-h25 = []
-for g in bat.geometry:
-    h, p = pixels(g)
+
+
+def hauteur(poly):
+    h, p = pixels(poly)
     h = h[p >= PRESENCE_MIN]
     v = np.percentile(h, 75) if h.size >= 8 else np.nan
-    h25.append(v if v >= 2 else np.nan)
-bat["h25"] = h25
+    return v if v >= 2 else np.nan
+
+
+bat["h25"] = [hauteur(g) for g in bat.geometry]
 bat["h"] = bat.height.fillna(bat.h25)
 bat["hsrc"] = np.where(bat.height.notna(), "osm", np.where(bat.h25.notna(), "2.5d", "inconnue"))
 
@@ -221,7 +225,9 @@ rapport = {
 }
 (RACINE / "docs").mkdir(exist_ok=True)
 (RACINE / "docs" / "couverture.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=2) + "\n")
-bat.to_parquet(BRUT / "controle_bat.parquet")
+# Tables intermédiaires pour 03_ville.py
+bat.to_parquet(BRUT / "batiments.parquet")
+gpd.GeoDataFrame({"h": [hauteur(m) for m in manquants]}, geometry=manquants, crs=UTM).to_parquet(BRUT / "manquants.parquet")
 print(json.dumps(rapport, ensure_ascii=False, indent=1))
 
 # --- Export navigateur ------------------------------------------------------
