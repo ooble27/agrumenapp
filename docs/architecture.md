@@ -59,6 +59,23 @@ Les dossiers des étapes 2 à 5 ne sont pas créés.
 | Hauteur inconnue | un rez-de-chaussée |
 | Nuages | effet de rendu |
 
+## Bâtiments publics modelés
+
+`viewer/monuments.js` contient un modèle par bâtiment, construit avec les pièces de `viewer/atelier.js`. Il remplace le volume générique en mode Réaliste ; « Données seules » garde le volume mesuré.
+
+| Partie | Origine |
+|---|---|
+| Position, emprise, orientation | contours Overture (OSM) |
+| Hauteurs | raster Google 2.5D, puis proportions lues sur les photos pour les tours et coupoles, que le raster lisse |
+| Façades, couleurs, inscriptions | photographies de Wikimedia Commons, créditées dans chaque modèle et dans « Sources » |
+| Parties qu'aucune photo ne montre | déduites des parties visibles |
+
+Aucune photo n'est distribuée avec la carte. Règle : sans photo exploitable, pas de modèle ; le bâtiment garde sa façade imaginée.
+
+Pour en ajouter un : écrire une fonction dans `monuments.js` (x vers la droite de la façade, z vers la rue, mètres) et une ligne dans `MODELES` avec le centre, le cap, les volumes couverts et les crédits.
+
+À vérifier avant une vente : la loi sénégalaise 2008-09 (article 46) limiterait l'usage commercial de l'image d'œuvres récentes placées dans l'espace public. Le Musée des Civilisations noires est concerné. Le Monument de la Renaissance n'est pas modelé.
+
 ## Réseau et itinéraires
 
 `06_reseau.py` coupe les rues aux carrefours et garde ce qu'OpenStreetMap sait : sens uniques, accès, interdictions de tourner, revêtement, limites de vitesse. `viewer/reseau.js` calcule le trajet dans le navigateur (A* sur les couples tronçon + sens) ; aucune position ne part sur un serveur.
