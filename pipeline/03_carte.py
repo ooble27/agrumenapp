@@ -1,4 +1,4 @@
-"""Construit les données de la carte 3D : viewer/data/{ville.json, satellite.jpg, relief.json}.
+"""Construit les données de la carte 3D : viewer/data/{ville,relief}.json, satellite.jpg, eau.png, ciel.jpg.
 
 Rien n'est inventé. Chaque élément vient d'une source, et ce qui manque est marqué manquant :
 - contours des bâtiments : Overture (OSM, Google, Microsoft) ;
@@ -7,6 +7,8 @@ Rien n'est inventé. Chaque élément vient d'une source, et ce qui manque est m
 - rues : axes, noms et sens OSM, sans largeur (OSM n'en contient presque pas) ;
 - arbres : ceux d'OSM seulement ;
 - couleur des toits : pixel Sentinel-2 (10 m), donc moyenne du toit et de ses abords ;
+- eau : pixels Sentinel-2 plus clairs en vert qu'en proche infrarouge ;
+- lumière des rues : part de ciel visible, calculée d'après les volumes ci-dessus ;
 - relief : ESTIMÉ, surface Copernicus 30 m moins la hauteur du bâti, puis lissée.
 """
 import json
@@ -57,11 +59,16 @@ shapely.prepare(terre)
 
 # --- Image satellite ---------------------------------------------------------
 with rasterio.open(BRUT / "sentinel2.tif") as f:
-    s2, ts = f.read([1, 2, 3]).astype("float32"), f.transform
-rvb = np.clip(s2 / 2900, 0, 1) ** (1 / 1.75)
+    s2, ts = f.read().astype("float32"), f.transform
+rvb = np.clip(s2[:3] / 2900, 0, 1) ** (1 / 1.75)
 image = Image.fromarray((rvb.transpose(1, 2, 0) * 255).astype("uint8")).filter(ImageFilter.UnsharpMask(1.4, 70, 2))
 image.save(PUBLIC / "satellite.jpg", quality=90)
 pix = np.asarray(image).astype(int)
+eau = (s2[1] - s2[3]) / np.maximum(s2[1] + s2[3], 1) > 0.05
+zones, _ = ndimage.label(ndimage.binary_opening(eau))
+tailles = np.bincount(zones.ravel())
+eau = (tailles[zones] > 300) & (zones > 0)  # au moins 3 ha : ni ombres, ni bassins
+Image.fromarray((ndimage.gaussian_filter(eau.astype("float32"), .7) * 255).astype("uint8")).save(PUBLIC / "eau.png", optimize=True)
 
 
 def teinte(g):
@@ -112,6 +119,24 @@ for g, h in zip(manq.geometry, manq.h):
         if p.area >= 30:
             batiments.append([anneaux(p), round(h * 10), 3, None, None, teinte(p)])
 
+# --- Part de ciel visible depuis chaque point du sol, maille de 2 m -----------
+x0, y0, x1, y1 = bat.total_bounds + np.array([-100, -100, 100, 100])
+tc = rasterio.transform.from_origin(x0, y1, 2, 2)
+taille = (int((y1 - y0) / 2), int((x1 - x0) / 2))
+formes = sorted(((g, h) for g, h in [*zip(bat.geometry, bat.h), *zip(manq.geometry, manq.h)] if h > 0), key=lambda v: v[1])
+volumes = rasterio.features.rasterize(formes, taille, transform=tc, dtype="float32")
+ouvert = np.zeros(taille, "float32")
+for a in np.arange(16) * np.pi / 8:
+    pente = np.zeros(taille, "float32")
+    for d in (1, 2, 3, 4, 6, 8, 11, 15, 20, 28, 40):
+        i, j = round(d * np.sin(a)), round(d * np.cos(a))
+        pente = np.maximum(pente, np.roll(volumes, (i, j), (0, 1)) / (2 * np.hypot(i, j)))
+    ouvert += 1 / (1 + pente ** 2)  # cos² de l'angle d'horizon
+ouvert /= 16
+_, (il, ic) = ndimage.distance_transform_edt(volumes > 0, return_indices=True)
+ouvert = ndimage.gaussian_filter(ouvert[il, ic], .8)  # sous un bâtiment : la valeur de la rue voisine
+Image.fromarray((ouvert * 255).astype("uint8")).save(PUBLIC / "ciel.jpg", quality=82)
+
 # --- Rues, noms, arbres ------------------------------------------------------
 RANG = {"motorway": 5, "trunk": 5, "primary": 4, "secondary": 3, "tertiary": 2, "residential": 1, "unclassified": 1,
         "living_street": 1, "pedestrian": 1}
@@ -140,6 +165,7 @@ quartiers = [[r.nom, *dm([r.geometry.coords[0]]), int(r.subtype != "neighborhood
 
 sortie = {
     "image": [ts.c - ORIGINE[0], ts.f - ORIGINE[1], pix.shape[1] * 10, pix.shape[0] * 10],
+    "ciel": [round(x0 - ORIGINE[0], 1), round(y1 - ORIGINE[1], 1), taille[1] * 2, taille[0] * 2],
     "relief": [sol.shape[1], sol.shape[0], PAS],
     "batiments": batiments, "rues": rues, "quartiers": quartiers, "lieux": list(lieux.values()),
     "arbres": [dm([q.coords[0]]) for q in arbres],

@@ -42,4 +42,6 @@ Les dossiers des étapes 2 à 5 ne sont pas créés.
 | Couleur des toits | Sentinel-2 | moyenne du toit et de ses abords, adoucie |
 | Rues | OSM | axes exacts, épaisseur du trait conventionnelle |
 | Relief | Copernicus DEM moins le bâti, lissé | estimation, maille de 40 m |
+| Lumière | calcul : position du soleil, ciel visible depuis chaque rue | dépend des hauteurs ci-dessus |
+| Vagues, reflets | effet de rendu, sur l'eau détectée par Sentinel-2 | simulés |
 | Façades | aucune source ouverte trouvée | non affichées |

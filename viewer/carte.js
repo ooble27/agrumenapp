@@ -9,6 +9,7 @@ const tactile = matchMedia('(pointer:coarse)').matches;
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, logarithmicDepthBuffer: false });
 renderer.setPixelRatio(Math.min(devicePixelRatio, tactile ? 1.75 : 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
@@ -19,10 +20,10 @@ controles.listenToKeyEvents(renderer.domElement);
 
 // ---------------------------------------------------------------- données
 const lire = async (f) => { const r = await fetch('data/' + f); if (!r.ok) throw new Error(f); return r; };
-const [D, relief, image] = await Promise.all([
+const [D, relief, image, tEau, tCiel] = await Promise.all([
   lire('ville.json').then((r) => r.json()),
   lire('relief.json').then((r) => r.json()).then((z) => new Int16Array(z)),
-  new THREE.TextureLoader().loadAsync('data/satellite.jpg'),
+  ...['satellite.jpg', 'eau.png', 'ciel.jpg'].map((f) => new THREE.TextureLoader().loadAsync('data/' + f)),
 ]).catch((e) => { $('attente').textContent = 'La carte n’a pas pu être chargée. Rechargez la page.'; throw e; });
 const [IX, IY, IL, IH] = D.image, [NC, NL, PAS] = D.relief;
 const points = (a) => { const p = []; let x = 0, y = 0; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2((x += a[i]) / 10, (y += a[i + 1]) / 10)); return p; };
@@ -41,18 +42,37 @@ soleil.castShadow = true;
 soleil.shadow.mapSize.setScalar(tactile ? 2048 : 4096);
 soleil.shadow.radius = 2.5;
 scene.add(soleil, soleil.target, ciel);
-const uCiel = { zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() } };
+const versSoleil = new THREE.Vector3();
+const uCiel = { zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, halo: { value: new THREE.Color() }, astre: { value: versSoleil },
+  tCiel: { value: tCiel }, cadre: { value: new THREE.Vector4(...D.ciel) }, tEau: { value: tEau } };
+const CIEL = `uniform vec3 zenith,horizon,halo,astre;
+vec3 cielVers(vec3 d){float s=max(dot(d,astre),0.);return mix(horizon,zenith,pow(clamp(d.y,0.,1.),.5))+halo*(pow(s,6.)*.16+pow(s,48.)*.3);}`;
+/** Lumière du ciel réduite là où les bâtiments le cachent (carte calculée d'après les volumes). */
+function eclairer(mat, { entete = '', carte = '', fin = '', murs = false } = {}) {
+  mat.customProgramCacheKey = () => entete.length + '|' + fin.length + '|' + murs;
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, uCiel);
+    s.vertexShader = `varying vec3 vMonde;${murs ? 'attribute float niveau;varying float vNiveau;' : ''}\n` + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\nvMonde=(modelMatrix*vec4(transformed,1.)).xyz;${murs ? 'vNiveau=niveau;vMonde+=normal*3.;' : ''}`);
+    s.fragmentShader = `varying vec3 vMonde;${murs ? 'varying float vNiveau;' : ''}uniform sampler2D tCiel,tEau;uniform vec4 cadre;${CIEL}\n${entete}\n` + s.fragmentShader
+      .replace('#include <map_fragment>', carte || '#include <map_fragment>')
+      .replace('#include <aomap_fragment>', `vec2 uc=vec2(vMonde.x-cadre.x,cadre.y+vMonde.z)/cadre.zw;float libre=1.;
+if(all(greaterThan(uc,vec2(0.)))&&all(lessThan(uc,vec2(1.))))libre=texture2D(tCiel,vec2(uc.x,1.-uc.y)).r;
+${murs ? 'libre=mix(libre*.62,1.,pow(clamp(vNiveau,0.,1.),.7));' : ''}
+reflectedLight.indirectDiffuse*=mix(vec3(.5,.47,.45),vec3(1.),libre)*(.25+.75*libre);`)
+      .replace('#include <opaque_fragment>', fin + '\n#include <opaque_fragment>');
+  };
+  return mat;
+}
 const voute = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: uCiel,
   vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position.z=0.;}',
-  fragmentShader: 'varying vec3 d;uniform vec3 zenith,horizon;void main(){gl_FragColor=vec4(mix(horizon,zenith,pow(clamp(normalize(d).y,0.,1.),.55)),1.);\n#include <colorspace_fragment>\n}',
+  fragmentShader: 'varying vec3 d;' + CIEL + 'void main(){vec3 n=normalize(d);gl_FragColor=vec4(cielVers(n)+halo*smoothstep(.99985,.99995,dot(n,astre))*6.,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
 }));
 voute.renderOrder = -1; voute.frustumCulled = false;
 scene.add(voute);
 scene.fog = new THREE.Fog(0xffffff, 1, 2);
 
 /** Position réelle du soleil à Dakar (UTC+0) aujourd'hui, à l'heure donnée. */
-const versSoleil = new THREE.Vector3();
 function placerSoleil(h) {
   const t = new Date(), jour = (Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(t.getFullYear(), 0, 0)) / 864e5;
   const r = Math.PI / 180, b = 2 * Math.PI * (jour - 81) / 365;
@@ -64,9 +84,10 @@ function placerSoleil(h) {
   soleil.color.set('#fff6e8').lerp(new THREE.Color('#ffbd80'), bas * .85);
   soleil.intensity = 2.5 / Math.max(.42, haut) * (1 - .25 * bas);
   ciel.color.set('#dcebff').lerp(new THREE.Color('#c9cfe6'), bas); ciel.groundColor.set('#b7a58c');
-  ciel.intensity = 1.35 - .3 * bas;
+  ciel.intensity = 1.6 - .35 * bas;
   uCiel.zenith.value.set('#4d86bb').lerp(new THREE.Color('#587aa6'), bas);
   uCiel.horizon.value.set('#cfdfe9').lerp(new THREE.Color('#f0d3b4'), bas);
+  uCiel.halo.value.copy(soleil.color).multiplyScalar(.8 + .6 * bas);
   scene.fog.color.copy(uCiel.horizon.value);
   $('heure').textContent = `${Math.floor(h)} h ${String(Math.round(h % 1 * 60)).padStart(2, '0')}`;
 }
@@ -84,15 +105,25 @@ image.anisotropy = renderer.capabilities.getMaxAnisotropy();
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
   g.computeVertexNormals();
-  const m = new THREE.MeshLambertMaterial({ map: image });
+  const m = eclairer(new THREE.MeshLambertMaterial({ map: image }), {
   // Interpolation bicubique : l'image de 10 m reste douce de près, sans escalier.
-  m.onBeforeCompile = (s) => {
-    s.fragmentShader = `vec4 cub(float v){vec4 n=vec4(1.,2.,3.,4.)-v,s=n*n*n;float x=s.x,y=s.y-4.*s.x,z=s.z-4.*s.y+6.*s.x;return vec4(x,y,z,6.-x-y-z)/6.;}
+    entete: `vec4 cub(float v){vec4 n=vec4(1.,2.,3.,4.)-v,s=n*n*n;float x=s.x,y=s.y-4.*s.x,z=s.z-4.*s.y+6.*s.x;return vec4(x,y,z,6.-x-y-z)/6.;}
 vec4 bicubique(sampler2D t,vec2 uv){vec2 T=vec2(textureSize(t,0)),p=uv*T-.5,f=fract(p);p-=f;vec4 a=cub(f.x),b=cub(f.y),c=p.xxyy+vec2(-.5,1.5).xyxy,s=vec4(a.xz+a.yw,b.xz+b.yw),o=(c+vec4(a.yw,b.yw)/s)/T.xxyy;float x=s.x/(s.x+s.y),y=s.z/(s.z+s.w);
 return mix(mix(textureLod(t,o.yw,0.),textureLod(t,o.xw,0.),x),mix(textureLod(t,o.yz,0.),textureLod(t,o.xz,0.),x),y);}
-` + s.fragmentShader.replace('#include <map_fragment>', `vec2 px=fwidth(vMapUv)*vec2(textureSize(map,0));
-diffuseColor*=mix(bicubique(map,vMapUv),texture2D(map,vMapUv),smoothstep(.4,1.,max(px.x,px.y)));`);
-  };
+float ha(vec2 p){p=fract(p*vec2(.1234,.4562)+.17);p+=dot(p,p.yx+3.345);return fract((p.x+p.y)*p.x*17.3);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(ha(i),ha(i+vec2(1,0)),f.x),mix(ha(i+vec2(0,1)),ha(i+1.),f.x),f.y);}
+float houle(vec2 p){return vn(p/23.)*1.1+vn(p.yx/9.+7.)*.45+vn(p/3.7+3.)*.16;}`,
+    carte: `vec2 px=fwidth(vMapUv)*vec2(textureSize(map,0));
+diffuseColor*=mix(bicubique(map,vMapUv),texture2D(map,vMapUv),smoothstep(.4,1.,max(px.x,px.y)));`,
+    // Mer : la couleur reste celle du satellite, on y ajoute le reflet du ciel et du soleil.
+    fin: `float mer=texture2D(tEau,vMapUv).r;if(mer>.01){
+vec3 V=normalize(cameraPosition-vMonde);vec2 p=vMonde.xz;float pas=length(fwidth(p)),e=1.2,net=1.-smoothstep(1.,9.,pas);
+vec2 g=vec2(houle(p+vec2(e,0.))-houle(p-vec2(e,0.)),houle(p+vec2(0.,e))-houle(p-vec2(0.,e)))/(2.*e)*net;
+vec3 N=normalize(vec3(-g.x*.8,1.,-g.y*.8));float F=.02+.5*pow(1.-max(dot(N,V),0.),5.);
+vec3 R=reflect(-V,N);R.y=abs(R.y);vec3 H=normalize(V+astre);float et=mix(60.,420.,net);
+vec3 eclat=halo*pow(max(dot(N,H),0.),et)*(.25+net*1.1);
+outgoingLight=mix(outgoingLight,outgoingLight*(1.-F)+cielVers(R)*F+eclat,mer);}`,
+  });
   const sol = new THREE.Mesh(g, m); sol.receiveShadow = true; scene.add(sol);
 }
 
@@ -121,26 +152,27 @@ function volume(b, T, grossir = 0) {
   const [c, ...t] = bords, tous = c.concat(...t);
   for (const f of THREE.ShapeUtils.triangulateShape(c, t)) for (const k of f) T(tous[k].x, haut + grossir, tous[k].y, 0, 1, 0, 2);
 }
-const matBati = new THREE.MeshLambertMaterial({ vertexColors: true });
+const matBati = eclairer(new THREE.MeshLambertMaterial({ vertexColors: true }), { murs: true });
 let fait = 0;
 for (const liste of blocs.values()) {
-  const pos = [], nor = [], col = [], ids = [];
+  const pos = [], nor = [], col = [], ids = [], niv = [];
   for (const n of liste) {
     const b = D.batiments[n];
     // Le pixel de 10 m mêle toit, ombre et rue : on garde la nuance, adoucie, et on resserre la clarté.
     toit.set(b[5]); const l = toit.r * .3 + toit.g * .6 + toit.b * .1, vise = .3 + .75 * Math.min(.5, l) , f = vise / Math.max(.03, l), s = Math.min(1, .75 * Math.min(1, l / .16));
     toit.setRGB(...[toit.r, toit.g, toit.b].map((v) => vise + (v * f - vise) * s));
-    const mur = blanc.clone().multiplyScalar(.72);
+    const mur = blanc.clone().multiplyScalar(.7);
     volume(b, (x, h, y, nx, nh, ny, z) => {
       pos.push(x, h, -y); nor.push(nx * 127, nh * 127, -ny * 127); ids.push(n);
-      const c = z === 2 ? toit : mur, o = z === 0 ? .55 : 1; // pied de mur assombri : lumière bouchée par la rue
-      col.push(...[c.r, c.g, c.b].map((v) => Math.min(255, v * o * 255)));
+      const c = z === 2 ? toit : mur; niv.push(z ? 1 : 0);
+      col.push(...[c.r, c.g, c.b].map((v) => Math.min(255, v * 255)));
     });
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 3, true));
   g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col), 3, true));
+  g.setAttribute('niveau', new THREE.BufferAttribute(new Uint8Array(niv), 1));
   g.ids = new Uint32Array(ids);
   const m = new THREE.Mesh(g, matBati); m.castShadow = m.receiveShadow = true; bati.add(m);
   if (++fait % 12 === 0) await pause();
@@ -148,7 +180,7 @@ for (const liste of blocs.values()) {
 
 // ---------------------------------------------------------------- rues : tracés OSM drapés sur le relief
 const LARG = [2.2, 4, 5.5, 7, 9, 11];
-const matRues = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .94, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const matRues = eclairer(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .94, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
 const rues = new THREE.Group(); scene.add(rues);
 {
   const pos = [], col = [], teintes = ['#bdb8ae', '#cbc7be', '#d6d2c8', '#dcd6c4', '#e4d9b4', '#e6d3a0'].map((c) => new THREE.Color(c));
