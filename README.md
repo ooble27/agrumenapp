@@ -2,7 +2,7 @@
 
 Recréer Dakar en 3D à partir de données ouvertes, y circuler, puis simuler le trafic pour tester une décision avant de l'appliquer.
 
-État : **carte 3D** du Plateau, de la Médina, de Fass et d'une partie du port, posée sur l'image satellite et le relief de toute la presqu'île. Elle n'affiche que des données : ce qui manque reste vide ou neutre.
+État : **carte 3D** du Plateau, de la Médina, de Fass et d'une partie du port, posée sur l'image satellite et le relief de toute la presqu'île. Deux affichages : « Données seules », où ce qui manque reste vide ou neutre, et « Réaliste », qui habille les vrais volumes de façades, matières et arbres plausibles, signalés comme imaginés. Le bouton « Rue » descend à hauteur d'œil.
 
 ## Voir la carte
 
@@ -21,6 +21,8 @@ python pipeline/01_telecharger.py      # environ 300 Mo dans data/brut
 python pipeline/02_preparer.py         # plateau.json et docs/couverture.json
 python pipeline/02_preparer.py --tout  # tables de toute l'emprise
 python pipeline/03_carte.py            # ville.json, relief.json et images
+python pipeline/04_realisme.py         # rues.png, realisme.json (déduit et plausible)
+python pipeline/05_matieres.py         # matieres.jpg (photos Poly Haven, CC0)
 ```
 
 ## Documents
@@ -34,3 +36,5 @@ python pipeline/03_carte.py            # ville.json, relief.json et images
 Routes et bâtiments : © contributeurs OpenStreetMap (ODbL), redistribués par Overture Maps, avec Google Open Buildings (CC BY 4.0 / ODbL) et Microsoft ML Buildings (ODbL). `plateau.json` et `ville.json` en sont des bases dérivées, soumises à l'ODbL.
 
 Image : contient des données Copernicus Sentinel modifiées (2026). Relief : Copernicus DEM, © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni par l'Union européenne et l'ESA.
+
+Matières du mode Réaliste : Poly Haven (CC0).

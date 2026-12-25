@@ -30,7 +30,7 @@ Les dossiers des étapes 2 à 5 ne sont pas créés.
 
 **Repère local en mètres** (UTM 28N, origine dans `config.py`) : directement utilisable par le véhicule et par SUMO.
 
-**Aucun décor inventé.** Façades, enseignes, voitures, passants et arbres placés au hasard ont été retirés. Les murs sont gris clair, les bâtiments de hauteur inconnue sont posés à plat, les arbres sont ceux d'OSM.
+**Deux affichages, jamais confondus.** « Données seules » : murs gris clair, hauteurs inconnues à plat, arbres d'OSM. « Réaliste » : le même plan habillé de plausible. Aucune enseigne, voiture ou personne n'est inventée.
 
 ## Origine de chaque élément affiché
 
@@ -44,4 +44,16 @@ Les dossiers des étapes 2 à 5 ne sont pas créés.
 | Relief | Copernicus DEM moins le bâti, lissé | estimation, maille de 40 m |
 | Lumière | calcul : position du soleil, ciel visible depuis chaque rue | dépend des hauteurs ci-dessus |
 | Vagues, reflets | effet de rendu, sur l'eau détectée par Sentinel-2 | simulés |
-| Façades | aucune source ouverte trouvée | non affichées |
+| Façades | aucune source ouverte trouvée | non affichées en « Données seules » |
+
+## Ce que le mode Réaliste imagine ou déduit
+
+| Élément | Règle |
+|---|---|
+| Façades, fenêtres, balcons, couleurs de murs | tirées au sort selon la hauteur, fixes d'une visite à l'autre |
+| Matières | photos Poly Haven (CC0), pas prises à Dakar |
+| Largeur des chaussées, trottoirs | déduites de l'écart entre façades (`04_realisme.py`) |
+| Marquages au sol | pointillés et passages piétons aux carrefours des grandes rues |
+| Arbres | un par pixel Sentinel-2 vert (NDVI > 0,3), à 10 m près ; forme et espèce imaginées |
+| Hauteur inconnue | un rez-de-chaussée |
+| Nuages | effet de rendu |

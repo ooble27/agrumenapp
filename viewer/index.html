@@ -28,14 +28,17 @@
   <button id="plus" aria-label="Rapprocher">+</button>
   <button id="moins" aria-label="Éloigner">−</button>
   <button id="incliner">2D</button>
+  <button id="rue">Rue</button>
 </div>
 
 <div id="bas">
+  <fieldset><legend class="cache">Affichage</legend><label><input type="radio" name="mode" id="m-reel" checked> Réaliste</label><label><input type="radio" name="mode" id="m-donnees"> Données seules</label></fieldset>
   <label id="soleil"><span>Soleil <output id="heure"></output></span><input id="h" type="range" min="7.5" max="18.5" step="0.25" value="16"></label>
   <label><input type="checkbox" id="c-rues" checked> Rues</label>
   <label><input type="checkbox" id="c-noms" checked> Noms</label>
   <label><input type="checkbox" id="c-bati" checked> Bâtiments</label>
   <button id="infos" type="button">Sources</button>
+  <p id="avis">Rues, volumes et noms réels. Façades imaginées.</p>
 </div>
 
 <aside id="fiche" hidden><button class="fermer" aria-label="Fermer">×</button><div></div></aside>
@@ -43,10 +46,13 @@
 <section id="sources" hidden aria-label="Sources">
   <button class="fermer" aria-label="Fermer">×</button>
   <h2>D’où vient ce que vous voyez</h2>
-  <p>La carte ne montre que des données. Ce qui manque reste vide ou neutre.</p>
+  <p>« Données seules » ne montre que des données : ce qui manque reste vide ou neutre. « Réaliste » les habille avec du plausible.</p>
+  <h3>Imaginé dans le mode Réaliste</h3>
+  <p>Les façades, fenêtres, balcons et couleurs de murs. La largeur des rues et des trottoirs, déduite de l’écart entre bâtiments. Les marquages au sol. La forme des arbres, placés à 10 m près là où le satellite voit du vert. Un rez-de-chaussée là où la hauteur est inconnue. Aucune enseigne n’est inventée.</p>
+  <h3>Données</h3>
   <dl>
     <dt>Sol et mer</dt><dd>Image Sentinel-2 du 19 décembre 2026. Un pixel couvre 10 m.</dd>
-    <dt>Bâtiments</dt><dd>Contours OpenStreetMap, Google et Microsoft. Les façades sont en gris clair, faute de données. La couleur d’un toit vient de l’image satellite et se mélange à ses abords.</dd>
+    <dt>Bâtiments</dt><dd>Contours OpenStreetMap, Google et Microsoft. La couleur d’un toit vient de l’image satellite et se mélange à ses abords.</dd>
     <dt>Hauteurs</dt><dd>Estimations de Google par satellite, 2023. Un bâtiment de hauteur inconnue est posé à plat sur le sol.</dd>
     <dt>Rues</dt><dd>Tracés et noms OpenStreetMap. L’épaisseur du trait est un choix de dessin.</dd>
     <dt>Relief</dt><dd>Estimé d’après Copernicus (30 m), en retirant la hauteur du bâti.</dd>
@@ -54,7 +60,7 @@
     <dt>Limite</dt><dd>Les volumes couvrent le Plateau, la Médina, Fass et une partie du port. Au-delà, seuls l’image et le relief sont affichés.</dd>
   </dl>
   <p><a href="donnees.html">Voir les données manquantes sur le Plateau</a></p>
-  <p>© contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Overture Maps, Google Open Buildings, Microsoft. Contient des données Copernicus Sentinel modifiées 2026 et le modèle Copernicus DEM © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni par l’Union européenne et l’ESA.</p>
+  <p>© contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Overture Maps, Google Open Buildings, Microsoft. Contient des données Copernicus Sentinel modifiées 2026 et le modèle Copernicus DEM © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni par l’Union européenne et l’ESA. Matières photographiées : <a href="https://polyhaven.com">Poly Haven</a> (CC0).</p>
 </section>
 <p id="attente" role="status">Chargement de la carte…</p>
 <script type="module" src="carte.js"></script>
