@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
+import { reperer, dresser } from './monuments.js';
 import { alea, styleDe, matieres, habiller, BRUITS, FACADE, SOL } from './realiste.js';
 import { Reseau } from './reseau.js';
 import { dessiner, trajet, nomArret } from './circulation.js';
@@ -156,6 +157,10 @@ D.batiments.forEach((b, n) => {
   const cle = Math.floor(b.x / cote) + ',' + Math.floor(b.y / cote);
   (blocs.get(cle) ?? blocs.set(cle, []).get(cle)).push(n);
 });
+// Les volumes remplacés par un bâtiment modelé sont mis à part : visibles seulement en « Données seules ».
+const modeles = reperer(D.batiments);
+for (const l of blocs.values()) for (let i = l.length; i--;) if (modeles.has(l[i])) l.splice(i, 1);
+blocs.set('modeles', [...modeles.keys()]);
 function volume(b, T, grossir = 0) {
   const { bords, haut } = b, pied = b.bas - 2;
   for (const p of bords) for (let i = 0; i < p.length; i++) {
@@ -177,7 +182,8 @@ matOmbre.onBeforeCompile = (s) => { s.uniforms.reel = uCiel.reel; s.vertexShader
 const versRue = (x, y, max) => { const m = net.proche(x, y, max, (t) => t.cls && !(t.dr & 32)); return m && [m.x, m.y, m.d, m.cap]; };
 const facades = [];
 let fait = 0;
-for (const liste of blocs.values()) {
+for (const [cleBloc, liste] of blocs) {
+  if (!liste.length) continue;
   const pos = [], nor = [], col = [], ids = [], aM = [], aB = [], aH = [];
   for (const n of liste) {
     const b = D.batiments[n];
@@ -190,7 +196,7 @@ for (const liste of blocs.values()) {
     volume(b, (x, h, y, nx, nh, ny, z, u = 0, m = null) => {
       if (m && m !== mur0) {
         mur0 = m; face = 0;
-        if (m[0] > 2.5) { const X = (m[1].x + m[2].x) / 2, Y = (m[1].y + m[2].y) / 2, s = versRue(X + nx * 6, Y + ny * 6, 13); if (s && (s[0] - X) * nx + (s[1] - Y) * ny > 0) { face = 1; if (!inconnu) facades.push({ ax: m[1].x, ay: m[1].y, dx: (m[2].x - m[1].x) / m[0], dy: (m[2].y - m[1].y) / m[0], nx, ny, l: m[0], h: H, st, g, bas: b.bas }); } }
+        if (m[0] > 2.5) { const X = (m[1].x + m[2].x) / 2, Y = (m[1].y + m[2].y) / 2, s = versRue(X + nx * 6, Y + ny * 6, 13); if (s && (s[0] - X) * nx + (s[1] - Y) * ny > 0) { face = 1; if (!inconnu && cleBloc !== 'modeles') facades.push({ ax: m[1].x, ay: m[1].y, dx: (m[2].x - m[1].x) / m[0], dy: (m[2].y - m[1].y) / m[0], nx, ny, l: m[0], h: H, st, g, bas: b.bas }); } }
       }
       aM.push(u, b.bas, m ? m[0] : 0, m ? face : -1); aB.push(g, H, st); aH.push(z === 0 ? 0 : leve - (z === 2 && H > 3.4 ? .75 : 0));
       pos.push(x, h, -y); nor.push(nx * 127, nh * 127, -ny * 127); ids.push(n);
@@ -204,7 +210,7 @@ for (const liste of blocs.values()) {
   g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col), 3, true));
   g.setAttribute('aMur', new THREE.Float32BufferAttribute(aM, 4)); g.setAttribute('aBat', new THREE.Float32BufferAttribute(aB, 3)); g.setAttribute('aHaut', new THREE.Float32BufferAttribute(aH, 1));
   g.ids = new Uint32Array(ids);
-  const m = new THREE.Mesh(g, matBati); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matOmbre; bati.add(m);
+  const m = new THREE.Mesh(g, matBati); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matOmbre; m.userData.remplace = cleBloc === 'modeles'; bati.add(m);
   if (++fait % 12 === 0) await pause();
 }
 
@@ -221,6 +227,8 @@ for (const [x, y, a, peint, cls] of N.passages) if (peint && !zoneFine(x / 10, y
 // ---------------------------------------------------------------- mode réaliste : habillage plausible
 const decor = habiller(R, facades, alt, eclairer, tactile);
 scene.add(decor.groupe);
+const publics = await dresser({ alt, eclairer, pause });
+scene.add(publics.groupe);
 
 // ---------------------------------------------------------------- arbres relevés dans OSM
 const arbresOsm = new THREE.Group(); scene.add(arbresOsm);
@@ -246,6 +254,7 @@ for (const [t, l] of voies) {
   }
 }
 for (const a of N.arrets) if (a[3]) nommer(nomArret(a), a[1] / 10, a[2] / 10, 't', 75, 5200); else if (a[0]) nommer(a[0], a[1] / 10, a[2] / 10, 'b', 8, 420);
+for (const m of publics.reperes) if (m.etiquette) nommer(m.nom, ...m.centre, 'l', 72, m.portee ?? 2600);
 noms.sort((a, b) => b.prio - a.prio);
 const P = new THREE.Vector3(), rayon = new THREE.Raycaster();
 function ecrire() {
@@ -269,8 +278,18 @@ const marque = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertM
 marque.visible = false; marque.frustumCulled = false; scene.add(marque);
 const USAGES = { apartments: 'Immeuble d’habitation', house: 'Maison', residential: 'Habitation', school: 'École', university: 'Université', hospital: 'Hôpital', mosque: 'Mosquée', church: 'Église', cathedral: 'Cathédrale', hotel: 'Hôtel', commercial: 'Commerces', retail: 'Commerces', office: 'Bureaux', government: 'Administration', public: 'Bâtiment public', industrial: 'Industrie', warehouse: 'Entrepôt', train_station: 'Gare', stadium: 'Stade', roof: 'Auvent', garage: 'Garage' };
 const SRC = ['Hauteur estimée par satellite (Google, 2023).', '', 'Hauteur saisie dans OpenStreetMap.', 'Bâtiment détecté par satellite : son contour est approximatif, comme sa hauteur (Google, 2023).'];
-function choisir(n) {
-  marque.visible = n !== null; $('fiche').hidden = n === null; redessiner();
+/** Premier bâtiment visible sous le rayon : { point, distance, n } ou { …, modele }. */
+function viser() {
+  if (!bati.visible) return null;
+  for (const t of rayon.intersectObjects([bati, publics.groupe], true)) {
+    let o = t.object, vu = true; while (o) { vu &&= o.visible; o = o.parent; } if (!vu) continue;
+    const m = t.object.userData.modele; return { point: t.point, distance: t.distance, n: m ? m.n : t.object.geometry.ids[t.face.a], modele: m };
+  }
+  return null;
+}
+function choisir(n, modele = uCiel.reel.value ? modeles.get(n) : null) {
+  marque.visible = n !== null && !modele; $('fiche').hidden = n === null && !modele; redessiner();
+  if (modele) return montrerModele(modele, n);
   if (n === null) return;
   const b = D.batiments[n], pos = [], nor = [];
   volume(uCiel.reel.value && b[1] === null ? { ...b, bords: b.bords, haut: b.bas + 3.3 } : b, (x, h, y, nx, nh, ny) => { pos.push(x, h, -y); nor.push(nx, nh, -ny); }, .25);
@@ -281,6 +300,13 @@ function choisir(n) {
   if (b[1] === null) e('p', uCiel.reel.value ? 'Hauteur inconnue, représentée par un rez-de-chaussée.' : 'Hauteur inconnue. Seul le contour est affiché.');
   else { e('p', '').append(Object.assign(document.createElement('strong'), { textContent: Math.round(b[1] / 10) + ' m' })); e('p', SRC[b[2]]); }
   if (uCiel.reel.value) e('p', 'Façade imaginée.').className = 'note';
+}
+function montrerModele(m, n) {
+  const f = $('fiche').lastElementChild, e = (t, s) => { const x = document.createElement(t); x.textContent = s; f.append(x); return x; }, b = n === null ? null : D.batiments[n];
+  f.replaceChildren(); e('h2', m.nom); if (m.texte) e('p', m.texte);
+  if (b?.[1]) { e('p', '').append(Object.assign(document.createElement('strong'), { textContent: Math.round(b[1] / 10) + ' m' })); e('p', SRC[b[2]].replace('Hauteur', 'Hauteur moyenne')); }
+  e('p', m.note ?? 'Bâtiment modelé d’après photographies. Emprise relevée, détails approchés.').className = 'note';
+  e('p', 'Photos de référence : ' + m.photos.map(([a, l]) => `${a} (${l})`).join(', ') + ', Wikimedia Commons.').className = 'note';
 }
 function montrerArret(a) {
   choisir(null); $('fiche').hidden = false; const f = $('fiche').lastElementChild, e = (t, s) => { const x = document.createElement(t); x.textContent = s; f.append(x); return x; };
@@ -294,10 +320,10 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   if (!appui || Math.hypot(e.clientX - appui[0], e.clientY - appui[1]) > 5) return;
   rayon.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
   if (route.guide) return;
-  const t = bati.visible ? rayon.intersectObject(bati)[0] : null, ar = pieton.actif ? null : circ.toucher(e.clientX, e.clientY, camera);
+  const t = viser(), ar = pieton.actif ? null : circ.toucher(e.clientX, e.clientY, camera);
   if (route.ouvert && !pieton.actif) { // panneau ouvert : le point touché devient le départ ou l'arrivée
     if (ar) return route.toucher([ar[1] / 10, ar[2] / 10], nomArret(ar));
-    if (t) { const b = D.batiments[t.object.geometry.ids[t.face.a]]; return route.toucher([t.point.x, -t.point.z], b[3]); }
+    if (t) return route.toucher([t.point.x, -t.point.z], t.modele?.nom ?? D.batiments[t.n][3]);
     const { origin: o, direction: v } = rayon.ray; if (v.y > -.01) return; let z = 10; for (let i = 0; i < 12; i++) { const k = (z - o.y) / v.y; z = alt(o.x + v.x * k, -(o.z + v.z * k)); }
     const k = (z - o.y) / v.y; return route.toucher([o.x + v.x * k, -(o.z + v.z * k)]);
   }
@@ -306,7 +332,7 @@ renderer.domElement.addEventListener('pointerup', (e) => {
     const { origin: o, direction: d } = rayon.ray, k = d.y < -.005 ? (alt(pieton.x, pieton.y) - o.y) / d.y : 1e9;
     if (k < 90 && !(t && t.distance < k)) { pieton.but = [o.x + d.x * k, -(o.z + d.z * k)]; choisir(null); return; }
   }
-  choisir(t ? t.object.geometry.ids[t.face.a] : null);
+  if (t?.modele) choisir(t.n, t.modele); else choisir(t ? t.n : null);
 });
 
 // ---------------------------------------------------------------- déplacements
@@ -408,7 +434,7 @@ const route = trajet({ net, alt, scene, camera, controles, redessiner, chercher:
 $('h').oninput = () => { placerSoleil(+$('h').value); redessiner(); };
 function changerMode() {
   const reel = $('m-reel').checked; uCiel.reel.value = uCiel.relais.value = +reel; choisir(null);
-  decor.groupe.visible = reel && bati.visible; arbresOsm.visible = !reel; circ.rues[0].visible = !reel && $('c-rues').checked; circ.rues[1].visible = $('c-rues').checked; circ.mobilier.visible = reel;
+  decor.groupe.visible = publics.groupe.visible = reel && bati.visible; for (const m of bati.children) if (m.userData.remplace) m.visible = !reel; arbresOsm.visible = !reel; circ.rues[0].visible = !reel && $('c-rues').checked; circ.rues[1].visible = $('c-rues').checked; circ.mobilier.visible = reel;
   circ.arrets.visible = $('c-trans').checked; circ.fleches.forEach((g, i) => { g.visible = $('c-trans').checked; g.position.y = i || !reel ? 0 : -.44; });
   $('avis').hidden = !reel; redessiner();
 }
@@ -455,4 +481,4 @@ aller(330, 700, innerWidth < 700 ? 1900 : 1500, 20, 60, true);
 suivreVol(1);
 document.body.dataset.etat = 'pret';
 requestAnimationFrame(image_);
-window.carte = { D, N, net, circ, route, trouver, pieton, descendre, remonter, decor, passable, aller, choisir, renderer, redessiner, camera, controles, lieux, bati };
+window.carte = { D, N, net, circ, route, trouver, pieton, descendre, remonter, decor, passable, aller, choisir, renderer, redessiner, camera, controles, lieux, bati, publics };
