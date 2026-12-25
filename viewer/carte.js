@@ -261,9 +261,10 @@ for (const m of publics.reperes) if (m.etiquette) nommer(m.nom, ...m.centre, 'l'
 noms.sort((a, b) => b.prio - a.prio);
 const P = new THREE.Vector3(), rayon = new THREE.Raycaster();
 function ecrire() {
+  const sol_ = pieton.actif || route.immersif;
   const L = innerWidth, H = innerHeight, pris = [], max = L < 700 ? 22 : 48, d0 = camera.position.distanceTo(controles.target);
   for (const n of noms) {
-    const d = camera.position.distanceTo(n.v); let ok = $('c-noms').checked && ('tb'.includes(n.cls) ? $('c-trans').checked : true) && d < (pieton.actif ? (n.cls === 'r' ? 160 : n.cls === 'l' ? 110 : 0) : n.portee) && pris.length < max && !(n.cls[0] === 'q' && d0 < 500);
+    const d = camera.position.distanceTo(n.v); let ok = $('c-noms').checked && ('tb'.includes(n.cls) ? $('c-trans').checked : true) && d < (sol_ ? (n.cls === 'r' ? 160 : n.cls === 'l' ? 110 : 0) : n.portee) && pris.length < max && !(n.cls[0] === 'q' && d0 < 500);
     if (ok) {
       P.copy(n.v).project(camera); const x = (P.x + 1) / 2 * L, y = (1 - P.y) / 2 * H, w = n.texte.length * (n.cls === 'q1' ? 4.8 : 3.8) + 8;
       ok = P.z < 1 && x > w && x < L - w && y > 70 && y < H - 70 && !pris.some((q) => Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < 24 || q[3] === n.texte && Math.hypot(q[0] - x, q[1] - y) < 620);
@@ -388,7 +389,7 @@ const SENS = { ArrowUp: 'av', KeyW: 'av', ArrowDown: 'ar', KeyS: 'ar', ArrowLeft
 addEventListener('keydown', (e) => { if (pieton.actif && SENS[e.code] && e.target.tagName !== 'INPUT') { pieton.touches.add(SENS[e.code]); pieton.but = null; e.preventDefault(); redessiner(); } });
 addEventListener('keyup', (e) => pieton.touches.delete(SENS[e.code]));
 addEventListener('blur', () => pieton.touches.clear());
-renderer.domElement.addEventListener('pointerdown', (e) => { if (pieton.actif) { pieton.glisse = [e.clientX, e.clientY]; renderer.domElement.setPointerCapture(e.pointerId); } });
+renderer.domElement.addEventListener('pointerdown', (e) => { if (pieton.actif && !route.guide) { pieton.glisse = [e.clientX, e.clientY]; renderer.domElement.setPointerCapture(e.pointerId); } });
 renderer.domElement.addEventListener('pointermove', (e) => { if (!pieton.actif || !pieton.glisse) return; pieton.cap -= (e.clientX - pieton.glisse[0]) * .0032; pieton.haut = THREE.MathUtils.clamp(pieton.haut + (e.clientY - pieton.glisse[1]) * .0032, -1.1, 1.3); pieton.glisse = [e.clientX, e.clientY]; redessiner(); });
 for (const t of ['pointerup', 'pointercancel']) renderer.domElement.addEventListener(t, () => { pieton.glisse = null; });
 function marcher(dt) {
@@ -437,7 +438,8 @@ $('recherche').onsubmit = (e) => { e.preventDefault(); chercher(); };
 $('q').oninput = (e) => { $('reponse').textContent = ''; if (lieux.has(e.target.value) && e.inputType !== 'insertText') chercher(); };
 
 // ---------------------------------------------------------------- itinéraire
-const route = trajet({ net, alt, scene, camera, controles, redessiner, chercher: trouver, stopVol: () => { vol = null; if (pieton.actif) remonter(); vol = null; }, surMobile: () => innerWidth < 700,
+const qualite = (k) => { renderer.setPixelRatio(Math.min(devicePixelRatio, tactile ? 1.75 : 2) * k); dimensionner(); };
+const route = trajet({ net, alt, toile: renderer.domElement, versSoleil, qualite, solRue: (x, y) => alt(x, y) + (uCiel.reel.value && zoneFine(x, y) ? .02 : .42), scene, camera, controles, redessiner, chercher: trouver, stopVol: () => { vol = null; if (pieton.actif) remonter(); vol = null; }, surMobile: () => innerWidth < 700,
   cadrer(p) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
     if (pieton.actif) remonter(); const e = Math.max((x1 - x0) / Math.min(1.3, camera.aspect), y1 - y0, 200); const large = innerWidth > 700; // le panneau couvre la gauche, ou le haut sur téléphone
     aller((x0 + x1) / 2 - (large ? e * .32 : 0), (y0 + y1) / 2 + (large ? 0 : e * .55), e * (large ? 1.9 : 3), 0, 20); } });
@@ -461,22 +463,28 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('sources')
 // ---------------------------------------------------------------- boucle : on ne redessine que si quelque chose change
 function dimensionner() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); redessiner(); }
 addEventListener('resize', dimensionner);
-const ombreAxe = new THREE.Vector3();
+const ombreAxe = new THREE.Vector3(), ombre = { x: 1e9, z: 0, e: 0, neuf: true };
 function preparerVue() {
   const c = controles.target, sol = alt(c.x, -c.z), mini = alt(camera.position.x, -camera.position.z) + 12;
-  if (!pieton.actif && camera.position.y < mini) camera.position.y = mini;
+  const sol_ = pieton.actif || route.immersif, o_ = route.guide && route.volant.optique;
+  if (!sol_ && camera.position.y < mini) camera.position.y = mini;
   const d = camera.position.distanceTo(c), haut = camera.position.y;
-  renderer.toneMappingExposure = pieton.actif ? 1.3 : 1; // l'œil s'habitue à l'ombre des rues
-  camera.near = pieton.actif ? .25 : Math.max(2, Math.min(haut - 95, d) * .3); camera.fov = pieton.actif ? 62 : 42; camera.far = Math.max(16000, d * 4); camera.updateProjectionMatrix();
+  renderer.toneMappingExposure = sol_ ? 1.3 : 1; // l'œil s'habitue à l'ombre des rues
+  camera.near = o_ ? o_.near : pieton.actif ? .25 : Math.max(2, Math.min(haut - 95, d) * .3); camera.fov = o_ ? o_.fov : pieton.actif ? 62 : 42; camera.far = Math.max(16000, d * 4); camera.updateProjectionMatrix();
   scene.fog.near = Math.max(1500, d * 1.2); scene.fog.far = Math.max(17000, d * 5);
+  if (route.immersif) { scene.fog.near = 260; scene.fog.far = tactile ? 1500 : 2200; } // brume au-delà des quartiers chargés
   // Ombres nettes là où on regarde : l'emprise suit la distance.
-  const e = THREE.MathUtils.clamp(d * .95, pieton.actif ? 130 : 220, 4200), o = soleil.shadow.camera, pas = 2 * e / soleil.shadow.mapSize.x;
+  const e = THREE.MathUtils.clamp(d * .95, sol_ ? 130 : 220, 4200), o = soleil.shadow.camera, pas = 2 * e / soleil.shadow.mapSize.x;
+  // Pendant un trajet, les ombres ne sont recalculées que tous les 25 m : l'image reste fluide.
+  const fige = route.guide && e === ombre.e && !ombre.neuf && Math.hypot(c.x - ombre.x, c.z - ombre.z) < 25;
+  renderer.shadowMap.autoUpdate = false; if (!fige) {
+  renderer.shadowMap.needsUpdate = true; Object.assign(ombre, { x: c.x, z: c.z, e, neuf: false });
   ombreAxe.set(Math.round(c.x / pas / 8) * pas * 8, sol, Math.round(c.z / pas / 8) * pas * 8);
   soleil.target.position.copy(ombreAxe); soleil.position.copy(ombreAxe).addScaledVector(versSoleil, 5000);
   Object.assign(o, { left: -e, right: e, top: e, bottom: -e, near: 100, far: 10000 }); o.updateProjectionMatrix();
-  soleil.shadow.bias = -.00015; soleil.shadow.normalBias = Math.max(.3, pas * 1.2);
-  circ.voir(camera.position, d, pieton.actif); route.tailler(innerHeight);
-  if (decor.groupe.visible) decor.voir(camera.position, pieton.actif ? .8 : 1);
+  soleil.shadow.bias = -.00015; soleil.shadow.normalBias = Math.max(.3, pas * 1.2); }
+  circ.voir(camera.position, d, route.immersif ? 2 : pieton.actif); route.tailler(innerHeight);
+  if (decor.groupe.visible) decor.voir(camera.position, sol_ ? .8 : 1);
   $('nord').firstElementChild.style.transform = `rotate(${controles.getAzimuthalAngle()}rad)`;
   $('incliner').textContent = controles.getPolarAngle() < .1 ? '3D' : '2D';
 }
@@ -484,8 +492,8 @@ let avant = performance.now();
 function image_(t) {
   const dt = Math.min(.4, (t - avant) / 1000); avant = t;
   if (route.avancer(dt)) sale = true; else if (pieton.actif) marcher(dt); else { suivreVol(dt); controles.update(); }
-  { const c = controles.target; if (autour.suivre(c.x, -c.z, camera.position.distanceTo(c))) sale = true; }
-  if (sale) { sale = false; preparerVue(); renderer.render(scene, camera); ecrire(); }
+  { const c = controles.target, q = route.guide && route.volant.devant; if (q ? autour.suivre(...q, 1000, 5) : autour.suivre(c.x, -c.z, camera.position.distanceTo(c))) sale = ombre.neuf = true; }
+  if (sale) { sale = false; preparerVue(); renderer.render(scene, camera); if (route.guide) route.volant.parDessus(renderer); ecrire(); }
   requestAnimationFrame(image_);
 }
 placerSoleil(+$('h').value); dimensionner(); changerMode();

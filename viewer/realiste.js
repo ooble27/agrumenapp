@@ -128,6 +128,7 @@ function branche(a, b, r, r2, c = '#5d5143') {
   const d = b.clone().sub(a), g = new THREE.CylinderGeometry(r2, r, d.length(), 7);
   return teinter(g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d.normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2), c);
 }
+export const vent = { value: 0 }; // secondes ; avance seulement pendant un trajet
 function feuillage(palme) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 256; const x = cv.getContext('2d'), r = alea(palme ? 5 : 9);
   x.fillStyle = palme ? 'rgba(92,98,50,0)' : 'rgba(62,76,34,0)'; x.fillRect(0, 0, 256, 256);
@@ -139,7 +140,8 @@ function feuillage(palme) {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
   const m = new THREE.MeshLambertMaterial({ map: t, alphaTest: .4, side: THREE.DoubleSide });
   // Une feuille laisse passer la lumière : même normale des deux côtés, et un peu de clarté propre.
-  m.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection=1.;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
+  m.onBeforeCompile = (s) => { s.uniforms.vent = vent; s.vertexShader = 'uniform float vent;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat ph=instanceMatrix[3].x*.7+instanceMatrix[3].z;transformed.xz+=vec2(sin(vent*1.7+ph+position.y),cos(vent*1.3+ph+position.x))*.045*step(.01,vent);');
+    s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection=1.;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
     .replace('#include <aomap_fragment>', 'reflectedLight.indirectDiffuse*=1.35;'); };
   return m;
 }

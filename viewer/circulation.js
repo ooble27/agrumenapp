@@ -5,9 +5,10 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Semis } from './realiste.js';
-import { VOITURE, PIED, versLocal, situer, placer, distance, consigne } from './reseau.js';
+import { VOITURE, PIED, LARG, versLocal, placer, distance, consigne } from './reseau.js';
+import { conduire } from './conduite.js';
 
-const LARG = [2.2, 4, 5.5, 7, 9, 11], V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
+const V = (x, y, z) => new THREE.Vector3(x, y, z), Y = V(0, 1, 0);
 const $ = (id) => document.getElementById(id);
 const GENRE = [['Arrêt de bus', '#1f6fb2'], ['Station BRT', '#14804a'], ['Gare TER', '#b0302a']];
 export const nomArret = (a) => a[0] ? (a[3] ? `${['', 'BRT', 'TER'][a[3]]} ${a[0]}` : a[0]) : 'Arrêt de bus';
@@ -19,6 +20,8 @@ export async function dessiner({ N, net, alt, eclairer, uCiel, dedans, tactile, 
 float pas=length(fwidth(vMonde.xz)),pres=1.-smoothstep(.2,2.,pas);bool terre=vColor.g<vColor.r*.74;float t=fbm(vMonde.xz*.12);
 vec3 m=terre?matiere(4.,vMonde.xz/3.):matiere(0.,vMonde.xz/3.);
 diffuseColor.rgb=(terre?mix(vec3(.42,.31,.2),vec3(.52,.4,.27),t):mix(vec3(.1,.098,.094),vec3(.17,.16,.147),t))*mix(1.,m.z,pres);gBosse=vec3(m.x,0.,m.y)*.8*pres;
+if(terre&&vVoie.y>0.){ // piste : deux ornières tassées
+ float o=1.-smoothstep(.22,.6,abs(abs(abs(vVoie.x)-vVoie.y*.45)-.72)+(fbm(vMonde.xz*.6)-.5)*.35);float b=vVoie.y-abs(vVoie.x);diffuseColor.rgb*=mix(1.,.8,smoothstep(0.,.9,b));diffuseColor.rgb*=1.-.2*o*pres;}
 if(vVoie.y>0.){float b=vVoie.y-abs(vVoie.x),e=max(fwidth(vVoie.x),.012);
  if(!terre&&b<.95){ // poussière puis sable du bas-côté, au contour irrégulier
   float k=smoothstep(.95,.1,b+(fbm(vMonde.xz*.9)-.5)*.9);vec3 a=matiere(4.,vMonde.xz/3.);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.4,.32,.22),vec3(.5,.41,.29),t)*mix(1.,a.z,pres),k*.92);}
@@ -82,7 +85,7 @@ if(vVoie.y>0.){float b=vVoie.y-abs(vVoie.x),e=max(fwidth(vVoie.x),.012);
   });
   const P = new THREE.Vector3();
   return { groupe, rues, fleches, mobilier, arrets,
-    voir(cam, d, pieton) { semis.forEach((s) => s.voir(cam, 1)); sm.voir(cam, 1); bus[0].visible = d < 3200 && !pieton; arrets.children[1].visible = arrets.children[2].visible = !pieton; },
+    voir(cam, d, pieton) { semis.forEach((s) => s.voir(cam, pieton === 2 ? 0 : 1)); sm.voir(cam, 1); bus[0].visible = d < 3200 && !pieton; arrets.children[1].visible = arrets.children[2].visible = !pieton; },
     /** Arrêt sous le curseur, à 14 pixels près. */
     toucher(px, py, camera) {
       if (!arrets.visible) return null; let m = null, e = 14;
@@ -92,8 +95,8 @@ if(vVoie.y>0.){float b=vVoie.y-abs(vVoie.x),e=max(fwidth(vVoie.x),.012);
 }
 
 /** Panneau d'itinéraire : départ, arrivée, consignes, aperçu et suivi GPS. La position ne quitte jamais l'appareil. */
-export function trajet({ net, alt, scene, camera, controles, chercher, redessiner, stopVol, cadrer, surMobile }) {
-  const bouts = { de: null, a: null }, etat = { r: null, s: 0, mode: null, veille: null, dernier: 0, champ: 'de', pos: null };
+export function trajet({ net, alt, scene, camera, controles, chercher, redessiner, stopVol, cadrer, surMobile, ...reste }) {
+  const bouts = { de: null, a: null }, etat = { r: null, champ: 'de' };
   const mats = [1, .4].map((o, i) => new LineMaterial({ color: i ? '#2a7de1' : '#1a66d0', linewidth: 7, worldUnits: false, transparent: true, opacity: o, depthTest: !i, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -10, polygonOffsetUnits: -10 }));
   let traits = []; const marques = new THREE.Group(); scene.add(marques);
   const epingle = (c) => { const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: c, toneMapped: false, depthTest: false, transparent: true }); g.add(new THREE.Mesh(new THREE.SphereGeometry(.5, 20, 14).translate(0, 1.4, 0), m), new THREE.Mesh(new THREE.ConeGeometry(.36, 1.2, 16).rotateX(Math.PI).translate(0, .6, 0), m)); g.visible = false; g.traverse((o) => { o.renderOrder = 9; }); marques.add(g); return g; };
@@ -134,49 +137,20 @@ export function trajet({ net, alt, scene, camera, controles, chercher, redessine
   const REFUS = 'Position indisponible. Autorisez la localisation dans le navigateur, ou choisissez un départ sur la carte.';
   $('t-moi').onclick = () => { if (!navigator.geolocation) return dire(REFUS); dire('Recherche de votre position…'); navigator.geolocation.getCurrentPosition((g) => { const p = versLocal(g.coords.latitude, g.coords.longitude); if (!net.accrocher(...p, mode())) return dire('Vous êtes hors de la zone couverte, la presqu’île de Dakar.'); fixer('de', p, 'Ma position'); }, () => dire(REFUS), { enableHighAccuracy: true, timeout: 15000 }); };
 
-  // Suivi : même affichage pour l'aperçu (position simulée) et pour le GPS.
-  function montrer(q, s) {
-    etat.s = s; etat.pos = q; moi.visible = true; moi.position.set(q.x, alt(q.x, q.y) + 1.5, -q.y); moi.rotation.y = -q.cap;
-    const suiv = etat.r.etapes.find((e) => e.a > s + 1), reste = etat.r.longueur - s;
-    $('g-geste').textContent = suiv ? consigne(suiv) : reste < 15 ? 'Vous êtes arrivé' : 'Continuez jusqu’à l’arrivée'; $('g-dans').textContent = distance(suiv ? suiv.a - s : reste); $('g-reste').textContent = `Reste ${distance(reste)}`;
-    redessiner();
-  }
-  function demarrer(m) {
-    if (!etat.r) return; stopVol(); etat.mode = m; etat.s = 0; etat.pos = null; document.body.dataset.guide = m; $('guide').hidden = false; $('trajet').hidden = true; $('g-mode').textContent = m === 'apercu' ? 'Aperçu du trajet' : 'Suivi GPS';
-    if (m === 'apercu') montrer(placer(etat.r.points, 0), 0);
-    else {
-      $('g-geste').textContent = 'Recherche de votre position…'; $('g-dans').textContent = $('g-reste').textContent = '';
-      if (!navigator.geolocation) return echec();
-      etat.veille = navigator.geolocation.watchPosition((g) => {
-        $('g-mode').textContent = 'Suivi GPS';
-        const p = versLocal(g.coords.latitude, g.coords.longitude), q = situer(etat.r.points, ...p), t = Date.now();
-        if (q.d > Math.max(50, g.coords.accuracy * 1.5) && t - etat.dernier > 5000) { // hors du trajet : on recalcule depuis ici
-          etat.dernier = t; bouts.de = { p, nom: 'Ma position' }; $('t-de').value = 'Ma position'; const a = net.accrocher(...p, mode()), b = net.accrocher(...bouts.a.p, mode()), r = a && b && net.itineraire(a, b, mode()); if (r) { etat.r = r; tracer(); return montrer(placer(r.points, 0), 0); }
-        }
-        montrer(q.d > 50 ? { x: p[0], y: p[1], cap: q.cap } : q, q.s);
-      }, echec, { enableHighAccuracy: true, maximumAge: 1000 });
-    }
-  }
-  function echec(e) { // une coupure du signal ne met pas fin au guidage ; seul un refus l'arrête
-    if (e && e.code !== 1) { $('g-mode').textContent = 'Signal GPS perdu, reprise automatique…'; return; }
-    arreter(); dire(REFUS);
-  }
-  function arreter() {
-    if (etat.veille !== null) navigator.geolocation.clearWatch(etat.veille);
-    if (etat.mode) { $('guide').hidden = true; $('trajet').hidden = false; delete document.body.dataset.guide; } etat.veille = etat.mode = null; moi.visible = false; redessiner();
-  }
-  $('t-apercu').onclick = () => demarrer('apercu'); $('t-gps').onclick = () => demarrer('gps'); $('g-stop').onclick = () => { arreter(); if (etat.r) cadrer(etat.r.points); };
+  const volant = conduire({ net, alt, scene, camera, controles, stopVol, ...reste,
+    fini() { $('trajet').hidden = !document.body.hasAttribute('data-trajet'); moi.visible = false; if (etat.r && !$('trajet').hidden) cadrer(etat.r.points); else { const q = volant.e.pose; if (q) cadrer([[q.x - 60, q.y - 60], [q.x + 60, q.y + 60]]); } redessiner(); },
+    echecGps() { if ($('trajet').hidden) $('reponse').textContent = 'Position indisponible. Autorisez la localisation, ou choisissez un itinéraire.'; else dire(REFUS); },
+    recalculer(p) { const a = net.accrocher(...p, mode()), b = net.accrocher(...bouts.a.p, mode()), r = a && b && net.itineraire(a, b, mode()); if (r) { bouts.de = { p, nom: 'Ma position' }; $('t-de').value = 'Ma position'; etat.r = r; tracer(); } return r; } });
+  const arreter = () => volant.arreter();
+  const partir = (m, r) => { if (m !== 'libre' && !r) return; $('trajet').hidden = true; volant.demarrer(m, r, mode() === PIED && !!r); redessiner(); };
+  $('t-apercu').onclick = () => partir('apercu', etat.r); $('t-gps').onclick = () => partir('gps', etat.r); $('rouler').onclick = () => { $('reponse').textContent = ''; partir('libre', null); };
   function ouvrir(oui) { $('trajet').hidden = !oui; document.body.toggleAttribute('data-trajet', oui); if (!oui) { arreter(); $('trajet').hidden = true; bouts.de = bouts.a = null; $('t-de').value = $('t-a').value = ''; etat.champ = 'de'; calculer(); } else if (!surMobile()) $('t-de').focus(); }
   $('ouvrir-trajet').onclick = () => ouvrir($('trajet').hidden); $('trajet').querySelector('.fermer').onclick = () => { ouvrir(false); $('ouvrir-trajet').focus(); };
-  return { bouts, etat, ouvrir, arreter, fixer, get ouvert() { return !$('trajet').hidden; }, get guide() { return !!etat.mode; },
+  return { bouts, etat, ouvrir, arreter, fixer, get ouvert() { return !$('trajet').hidden; }, volant, get guide() { return volant.actif; }, get immersif() { return volant.immersif; },
     toucher(p, nom) { fixer(etat.champ, p, nom ?? 'Point sur la carte'); },
-    /** Avant chaque image : avance l'aperçu et place la caméra derrière la position. */
     avancer(dt) {
-      if (!etat.mode || !etat.pos) return false;
-      if (etat.mode === 'apercu' && etat.s < etat.r.longueur) { const s = Math.min(etat.r.longueur, etat.s + dt * THREE.MathUtils.clamp(etat.r.longueur / 90, mode() === PIED ? 6 : 16, 60)); montrer(placer(etat.r.points, s), s); }
-      const q = etat.pos, z = alt(q.x, q.y); etat.cap = etat.cap === undefined ? q.cap : etat.cap + Math.atan2(Math.sin(q.cap - etat.cap), Math.cos(q.cap - etat.cap)) * Math.min(1, dt * 3);
-      const c = etat.cap, but = V(q.x + Math.sin(c) * 35, z, -q.y - Math.cos(c) * 35), cam = V(q.x - Math.sin(c) * 75, z + 95, -q.y + Math.cos(c) * 75);
-      controles.target.copy(but); camera.position.copy(cam); camera.lookAt(but); return true;
+      if (!volant.avancer(dt)) return false; const q = volant.e.pose, haut = !volant.immersif;
+      for (const l of traits) l.visible = false; moi.visible = haut && !!q; if (q) { moi.position.set(q.x, alt(q.x, q.y) + 1.5, -q.y); moi.rotation.y = -q.cap; } return true;
     },
-    tailler(H) { const d = camera.position, k = (o, n) => o.scale.setScalar(Math.max(1.5, o.position.distanceTo(d) * n * camera.fov / 42)); k(eDe, .016); k(eA, .016); k(moi, .02); for (const m of mats) { m.resolution.set(innerWidth, H); } } };
+    tailler(H) { const d = camera.position, k = (o, n) => o.scale.setScalar(Math.max(1.5, o.position.distanceTo(d) * n * camera.fov / 42)); k(eDe, .016); k(eA, .016); k(moi, .02); for (const m of mats) { m.resolution.set(innerWidth, H); } if (!volant.actif) for (const l of traits) l.visible = true; } };
 }

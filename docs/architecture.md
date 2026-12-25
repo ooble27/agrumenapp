@@ -76,6 +76,23 @@ Pour en ajouter un : écrire une fonction dans `monuments.js` (x vers la droite 
 
 À vérifier avant une vente : la loi sénégalaise 2008-09 (article 46) limiterait l'usage commercial de l'image d'œuvres récentes placées dans l'espace public. Le Musée des Civilisations noires est concerné. Le Monument de la Renaissance n'est pas modelé.
 
+## Quartiers
+
+`07_quartiers.py` prépare 229 084 bâtiments hors du centre (48 dalles, 6,8 Mo). 89 % ont une hauteur mesurée (Google 2.5D, 2023) ; les autres sont montrés en rez-de-chaussée, hauteur inconnue. Sur 2 968 bâtiments du centre, la lecture à 1 m donne la même hauteur que celle à 0,5 m, à 0,5 m près dans 95 % des cas. `viewer/quartiers.js` ne monte que les blocs proches et retire les lointains.
+
+Bas-côtés sableux, axe et rives des grandes voies sont une convention de dessin. Les pistes non revêtues viennent d'OSM.
+
+## Conduite
+
+`viewer/conduite.js` guide en trois vues (conducteur, suivi, dessus), avec le GPS ou en aperçu ; `viewer/voiture.js` dessine la voiture et le poste de conduite, sans marque.
+
+- La trajectoire suit l'axe de la rue, décalée à droite sur les doubles sens et arrondie dans les virages. Contrôle sur 150 trajets tirés au hasard (1 508 km) : au plus 3,4 m de l'axe.
+- Entre deux mesures GPS, la position est prolongée à la vitesse mesurée, 2,5 s au plus. À plus de 45 m du trajet, l'itinéraire est recalculé.
+- L'allure de l'aperçu est imaginée : elle n'est jamais présentée comme une durée.
+- La limite de vitesse n'apparaît que si OSM la donne.
+- La position reste dans l'appareil. Aucun véhicule ni piéton n'est ajouté : il n'existe pas de données de trafic.
+- Les ombres sont recalculées tous les 25 m, et la définition baisse seule si l'appareil peine.
+
 ## Réseau et itinéraires
 
 `06_reseau.py` coupe les rues aux carrefours et garde ce qu'OpenStreetMap sait : sens uniques, accès, interdictions de tourner, revêtement, limites de vitesse. `viewer/reseau.js` calcule le trajet dans le navigateur (A* sur les couples tronçon + sens) ; aucune position ne part sur un serveur.

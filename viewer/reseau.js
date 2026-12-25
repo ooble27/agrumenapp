@@ -4,6 +4,8 @@ const GRAND = { [VOITURE]: 128, [PIED]: 256 };
 // Vitesses servant SEULEMENT à préférer les grands axes quand OSM ne donne pas de limite. Jamais affichées.
 const ALLURE = [5, 15, 25, 35, 45, 60];
 const PAS = 60;
+/** Largeurs d'affichage des chaussées par classe, en mètres. */
+export const LARG = [2.2, 4, 5.5, 7, 9, 11];
 
 /** WGS84 → repère local en mètres (UTM 28N moins l'origine). */
 export function versLocal(lat, lon, origine = [237600, 1622400]) {
@@ -91,7 +93,7 @@ export class Reseau {
       const t = T[e >> 1], s0 = n ? 0 : e & 1 ? t.l - a.s : a.s, s1 = n < etats.length - 1 ? t.l : e & 1 ? t.l - b.s : b.s, p = coupe(e & 1 ? [...t.p].reverse() : t.p, s0, s1);
       bouts.push(p); for (const q of p) { const z = pts[pts.length - 1]; if (!z || Math.hypot(z[0] - q[0], z[1] - q[1]) > .05) pts.push(q); }
     });
-    const etapes = []; let parcouru = 0;
+    const etapes = [], voies = []; let parcouru = 0; // voies : le tronçon suivi à chaque abscisse
     etats.forEach((e, n) => {
       const t = T[e >> 1], l = longueur(bouts[n]), der = etapes[etapes.length - 1];
       if (!n) etapes.push({ geste: 'depart', nom: t.nom, l, a: 0, cls: t.cls });
@@ -101,14 +103,14 @@ export class Reseau {
         if ((abs > 38 && choix) || abs > 150 || (t.nom && t.nom !== der.nom && choix)) etapes.push({ geste: geste(ang), nom: t.nom, l, a: parcouru, cls: t.cls });
         else { der.l += l; der.nom ||= t.nom; }
       }
-      parcouru += l;
+      voies.push({ a: parcouru, l, cls: t.cls, dr: t.dr, vit: t.vit, nom: t.nom }); parcouru += l;
     });
     // Un carrefour dessiné en plusieurs petits bouts ne fait qu'une consigne : celle de la rue où l'on débouche.
     for (let i = 1; i < etapes.length - 1; i++) while (i < etapes.length - 1 && etapes[i].l < 25 && (!etapes[i].nom || etapes[i].nom === etapes[i + 1].nom)) {
       const [x, y] = [etapes[i], etapes[i + 1]], u = placer(pts, Math.max(0, x.a - 20)).cap, v = placer(pts, y.a + 2).cap;
       etapes.splice(i, 2, { ...y, a: x.a, l: x.l + y.l, geste: geste(Math.atan2(Math.sin(v - u), Math.cos(v - u)) * 180 / Math.PI) });
     }
-    return { points: pts, longueur: parcouru, etapes, etats };
+    return { points: pts, longueur: parcouru, etapes, etats, voies };
   }
 }
 /** Manœuvre pour un angle en degrés, positif vers la droite. */
@@ -129,11 +131,11 @@ function capDe(p, inverse = false) {
   const q = coupe(p, 0, 15), a = q[0], b = q[q.length - 1]; return inverse ? Math.atan2(a[0] - b[0], a[1] - b[1]) : Math.atan2(b[0] - a[0], b[1] - a[1]);
 }
 /** Avancement le long d'un tracé : {s, d (écart), x, y, cap}. */
-export function situer(points, x, y) {
-  let m = { d: Infinity }, s = 0;
+export function situer(points, x, y, pres = null) { // pres : abscisse attendue, pour départager deux passages dans la même rue
+  let m = { d: Infinity }, s = 0, mieux = Infinity;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1], b = points[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), u = l ? Math.min(1, Math.max(0, ((x - a[0]) * dx + (y - a[1]) * dy) / l / l)) : 0, px = a[0] + dx * u, py = a[1] + dy * u, d = Math.hypot(px - x, py - y);
-    if (d < m.d) m = { d, s: s + l * u, x: px, y: py, cap: Math.atan2(dx, dy) }; s += l;
+    const e = d + (pres === null ? 0 : Math.min(60, Math.abs(s + l * u - pres) * .05)); if (e < mieux) mieux = e, m = { d, s: s + l * u, x: px, y: py, cap: Math.atan2(dx, dy) }; s += l;
   }
   return m;
 }

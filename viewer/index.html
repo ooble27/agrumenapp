@@ -34,10 +34,18 @@
   <div class="rangee"><button id="t-moi" type="button">Ma position</button><button id="t-inverser" type="button">Inverser</button>
     <fieldset><legend class="cache">Mode</legend><label><input type="radio" name="t-mode" id="t-voiture" checked> Voiture</label><label><input type="radio" name="t-mode" id="t-pied"> À pied</label></fieldset></div>
   <p id="t-etat" role="status"></p>
-  <div id="t-actions" class="rangee" hidden><button id="t-gps" type="button" class="action">Démarrer</button><button id="t-apercu" type="button">Voir le trajet</button></div>
+  <div id="t-actions" class="rangee" hidden><button id="t-gps" type="button" class="action">Démarrer avec le GPS</button><button id="t-apercu" type="button">Rouler en aperçu</button></div>
   <ol id="t-liste"></ol>
 </section>
-<section id="guide" hidden aria-label="Guidage"><p id="g-mode"></p><strong id="g-dans"></strong><p id="g-geste" role="status"></p><p id="g-reste"></p><button id="g-stop" type="button">Arrêter</button></section>
+<section id="guide" hidden aria-label="Guidage">
+  <div id="g-haut"><svg id="g-fleche" viewBox="0 0 48 48" aria-hidden="true"></svg><div><strong id="g-dans"></strong><p id="g-geste" role="status"></p><p id="g-puis"></p></div></div>
+  <div id="g-bas">
+    <div id="g-vitesse"><strong id="g-kmh">0</strong><span>km/h</span></div><div id="g-limite" hidden aria-label="Vitesse limite"></div>
+    <div id="g-etat"><p id="g-reste"></p><progress id="g-avance" max="1" value="0" aria-label="Avancement"></progress><p id="g-mode"></p></div>
+    <fieldset id="g-vues"><legend class="cache">Vue</legend><label><input type="radio" name="g-vue" id="v-conducteur" checked><span>Conducteur</span></label><label><input type="radio" name="g-vue" id="v-suivi"><span>Suivi</span></label><label><input type="radio" name="g-vue" id="v-dessus"><span>Dessus</span></label></fieldset>
+    <div id="g-boutons"><button id="g-pause" type="button">Pause</button><button id="g-allure" type="button">Allure × 1</button><button id="g-voix" type="button" aria-pressed="true">Voix</button><button id="g-stop" type="button">Arrêter</button></div>
+  </div>
+</section>
 
 <div id="vue">
   <button id="nord" aria-label="Remettre le nord en haut"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 1l5 10H6z" fill="#c8402f"/><path d="M11 21l5-10H6z" fill="#8b949c"/></svg></button>
@@ -45,6 +53,7 @@
   <button id="moins" aria-label="Éloigner">−</button>
   <button id="incliner">2D</button>
   <button id="rue">Rue</button>
+  <button id="rouler" title="Rouler avec le GPS, sans destination">Rouler</button>
 </div>
 
 <div id="bas">

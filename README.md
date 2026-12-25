@@ -2,7 +2,7 @@
 
 Recréer Dakar en 3D à partir de données ouvertes, y circuler, puis simuler le trafic pour tester une décision avant de l'appliquer.
 
-État : **carte 3D** du Plateau, de la Médina, de Fass et d'une partie du port, posée sur l'image satellite et le relief de toute la presqu'île. Deux affichages : « Données seules », où ce qui manque reste vide ou neutre, et « Réaliste », qui habille les vrais volumes de façades, matières et arbres plausibles, signalés comme imaginés. Le bouton « Rue » descend à hauteur d'œil. « Itinéraire » calcule un trajet en voiture ou à pied sur toute la presqu'île, avec les sens uniques réels, et le suit au GPS.
+État : **carte 3D** de Dakar et de ses quartiers, avec guidage GPS en vue conducteur, posée sur l'image satellite et le relief de toute la presqu'île. Deux affichages : « Données seules », où ce qui manque reste vide ou neutre, et « Réaliste », qui habille les vrais volumes de façades, matières et arbres plausibles, signalés comme imaginés. Le bouton « Rue » descend à hauteur d'œil. « Itinéraire » calcule un trajet en voiture ou à pied sur toute la presqu'île, avec les sens uniques réels, et le suit au GPS.
 
 ## Voir la carte
 
@@ -23,6 +23,7 @@ python pipeline/02_preparer.py --tout  # tables de toute l'emprise
 python pipeline/03_carte.py            # ville.json, relief.json et images
 python pipeline/04_realisme.py         # rues.png, realisme.json (déduit et plausible)
 python pipeline/06_reseau.py           # reseau.json : rues, sens uniques, arrêts (OpenStreetMap)
+python pipeline/07_quartiers.py        # quartiers/ : bâtiments et arbres hors du centre, dalles de 2 km
 python pipeline/05_matieres.py         # matieres.jpg (photos Poly Haven, CC0)
 ```
 
