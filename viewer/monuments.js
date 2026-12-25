@@ -212,7 +212,7 @@ function gouvernement(p) {
 export const MODELES = [
   { nom: 'Gare de Dakar', at: [[335.7, 1450]], centre: [335.7, 1457.3], cap: 27.1, couvre: [-24, 24, -13, 14], seuil: 14, faire: gare, photos: [['Seydina Aba Gueye (VOA)', 'domaine public'], ['Eolefr', 'CC BY-SA 3.0'], ['Ji-Elle', 'domaine public'], ['WILLAV-FR', 'CC BY-SA 4.0']] },
   { nom: 'Palais de la République', at: [[391, 202], [386, 218]], centre: [391.1, 202.3], cap: 249.5, couvre: [-29, 29, -14, 18], seuil: 22, faire: palais, etiquette: true, photos: [['Ron Przysucha', 'domaine public'], ['Bess Sadler', 'CC BY 2.0'], ['Benoît Prieur', 'CC0'], ['HaguardDuNord', 'CC BY-SA 3.0']] },
-  { nom: 'Cathédrale du Souvenir africain', at: [[-135.7, 331.5]], centre: [-135.7, 331.5], cap: 162.1, couvre: [-18, 18, -28, 29], seuil: 30, faire: cathedrale, photos: [['Photowalk', 'CC BY-SA 3.0'], ['Balou46', 'CC BY-SA 4.0']] },
+  { nom: 'Cathédrale du Souvenir africain', at: [[-135.7, 331.5]], centre: [-135.7, 331.5], cap: 162.1, couvre: [-18, 18, -31, 36], seuil: 30, faire: cathedrale, photos: [['Photowalk', 'CC BY-SA 3.0'], ['Balou46', 'CC BY-SA 4.0']] },
   { nom: 'Grande Mosquée de Dakar', at: [[-648, 1745]], centre: [-648.1, 1752.9], cap: 285.5, couvre: [-57, 57, -50, 50], seuil: 40, faire: mosquee, photos: [['M.GADJ!', 'CC BY-SA 4.0']] },
   { nom: 'Building administratif', at: [[216, 83]], centre: [216.1, 82.9], cap: 70.3, couvre: [-66, 66, -13, 13], seuil: 14, faire: gouvernement, photos: [['HaguardDuNord', 'CC BY-SA 3.0']] },
 ];

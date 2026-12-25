@@ -407,8 +407,10 @@ for (const [t, x, y] of N.rues) lieux.set(t, [x / 10, y / 10, 420]);
 for (const a of N.arrets) if (a[0]) lieux.set(nomArret(a), [a[1] / 10, a[2] / 10, 420]);
 for (const [t, x, y] of D.quartiers) lieux.set(t, [x / 10, y / 10, 1500]);
 for (const [t, x, y, a] of D.lieux) lieux.set(t, [x / 10, y / 10, Math.max(380, Math.sqrt(a) * 4)]);
+for (const m of publics.reperes) lieux.set(m.nom, [...m.centre, m.vue ?? 260]);
 $('liste').append(...[...lieux.keys()].sort((a, b) => a.localeCompare(b, 'fr')).map((t) => new Option(t, t)));
 const plat = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, ' ').trim();
+$('credits').textContent = 'Emprise et position relevées, hauteurs tirées des mesures satellite et des photos, détails modelés à la main d’après des photographies de Wikimedia Commons. Les parties qu’aucune photo ne montre sont déduites. ' + publics.reperes.map((m) => `${m.nom} : ${m.photos.map(([a, l]) => `${a} (${l})`).join(', ')}`).join(' ; ') + '.';
 const index = [...lieux.keys()].map((t) => [plat(t), t]).sort((a, b) => a[0].length - b[0].length);
 function trouver(texte) {
   const q = plat(texte); if (!q) return null;
