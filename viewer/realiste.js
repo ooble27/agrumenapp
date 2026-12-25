@@ -110,6 +110,11 @@ if(all(greaterThan(ur,vec2(.001)))&&all(lessThan(ur,vec2(.999)))){
  float bord=bande(sd.x,-.16,0.,e)*kT*pres;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.47,.46,.43)*pv.z,bord); // bordure
  diffuseColor.rgb=mix(diffuseColor.rgb,bit,kR*w);diffuseColor.rgb*=1.-.45*bande(sd.x,.0,.22,e*2.)*pres*kR;
  gBosse=mix(mix(bo,vec3(pv.x,0.,pv.y)*.9*pres,kT),vec3(go.x,0.,go.y)*.9*pres,kR)*(1.-eau);
+}else{ // quartiers : sol nu ou herbe selon la couleur du satellite
+ float pres=1.-smoothstep(.15,1.6,pas),eau=texture2D(tEau,vMapUv).r;
+ if(pres*(1.-eau)>.01){vec3 sat=diffuseColor.rgb;float vert=smoothstep(.0,.05,sat.g-max(sat.r,sat.b)*.98);vec3 a=matiere(4.,p/3.),b=matiere(5.,p/2.);float t=fbm(p*.13);
+  vec3 nu=mix(sat,mix(vec3(.4,.31,.21),vec3(.5,.41,.29),t),.6*(1.-vert))*mix(a.z,b.z*.9,vert);nu*=.86+.28*fbm(p*.7);
+  diffuseColor.rgb=mix(sat,nu,pres*(1.-eau));gBosse=vec3(mix(a.x,b.x,vert),0.,mix(a.y,b.y,vert))*.7*pres*(1.-eau);}
 }}`;
 
 // ---------------------------------------------------------------- végétation
@@ -191,6 +196,19 @@ export function habiller(R, facades, alt, eclairer, tactile) {
   feuillus.forEach((l, i) => { const [b, f] = arbre(11 + i * 7); S.semer([[b, bois], [f, mf]], l, 0, net); S.semer([[loinG, mLoin]], l, net, 9000); });
   palmiers.forEach((l, i) => { const [b, f] = palmier(3 + i * 5); S.semer([[b, bois], [f, mp]], l, 0, net * 2); });
 
+  /** Arbres d'un quartier chargé en route : une seule essence par bloc, deux niveaux de détail. */
+  const essences = feuillus.map((_, i) => arbre(40 + i * 3)), proches = new Set();
+  function planter(liste) {
+    if (!liste.length) return null;
+    const g = new THREE.Group(), e = essences[liste.length % 3], fait = (geo, mat, ombre) => {
+      const o = new THREE.InstancedMesh(geo, mat, liste.length);
+      liste.forEach(([x, y], i) => { const s = .72 + ((x * 7.3 + y * 3.1) % 1 + 1) % 1 * .55, a = x + y; o.setMatrixAt(i, M().compose(V(x, alt(x, y), -y), new THREE.Quaternion().setFromAxisAngle(Y, a), V(s, s, s))); o.setColorAt(i, vert.setHSL(.13 + (a % 1 + 1) % 1 * .08, .16, .85)); });
+      o.castShadow = ombre; o.receiveShadow = true; o.computeBoundingSphere(); g.add(o); return o;
+    };
+    fait(e[0], bois, true); const f = fait(e[1], mf, true); fait(loinG, mLoin, false);
+    g.userData.sphere = f.boundingSphere; g.userData.jeter = () => { proches.delete(g); for (const o of g.children) o.dispose(); }; proches.add(g); groupe.add(g); return g;
+  }
+
   // Balcons des façades sur rue.
   const dalles = [], pleins = [], grilles = [], creme = new THREE.Color('#cdbfa8'), fer = new THREE.Color('#2f2e2c');
   for (const f of facades) {
@@ -221,5 +239,8 @@ export function habiller(R, facades, alt, eclairer, tactile) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   const mm = eclairer(new THREE.MeshLambertMaterial({ polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), { bruits: true, couleur: 'float us=fbm(vMonde.xz*.7)*.55+bruit(vMonde.xz*7.)*.45;if(us>.66)discard;diffuseColor.rgb=vec3(.56,.55,.51)*(.75+.4*matiere(0.,vMonde.xz/3.).z*.6);' });
   const o = new THREE.Mesh(g, mm); o.receiveShadow = true; groupe.add(o);
-  return { groupe, voir: (c, k = 1) => S.voir(c, k), nombre: { arbres: R.arbres.length / 3, balcons: dalles.length } };
+  return { groupe, planter, voir(c, k = 1) {
+    S.voir(c, k);
+    for (const g of proches) { const s = g.userData.sphere, d = c.distanceTo(s.center) - s.radius < net * .7 * k; g.children[0].visible = g.children[1].visible = d; g.children[2].visible = !d; }
+  }, nombre: { arbres: R.arbres.length / 3, balcons: dalles.length } };
 }

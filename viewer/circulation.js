@@ -15,30 +15,37 @@ export const nomArret = (a) => a[0] ? (a[3] ? `${['', 'BRT', 'TER'][a[3]]} ${a[0
 /** Rues, voies ferrées, flèches de sens unique, mobilier relevé. `dedans` : zone où le sol réaliste dessine déjà les rues. */
 export async function dessiner({ N, net, alt, eclairer, uCiel, dedans, tactile, pause }) {
   const groupe = new THREE.Group(), rues = [new THREE.Group(), new THREE.Group()]; groupe.add(...rues);
-  const mat = eclairer(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { bruits: true, couleur: `if(reel>.5){
+  const mat = eclairer(new THREE.MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), { bruits: true, voie: true, entete: 'varying vec4 vVoie;', couleur: `if(reel>.5){
 float pas=length(fwidth(vMonde.xz)),pres=1.-smoothstep(.2,2.,pas);bool terre=vColor.g<vColor.r*.74;float t=fbm(vMonde.xz*.12);
 vec3 m=terre?matiere(4.,vMonde.xz/3.):matiere(0.,vMonde.xz/3.);
-diffuseColor.rgb=(terre?mix(vec3(.42,.31,.2),vec3(.52,.4,.27),t):mix(vec3(.1,.098,.094),vec3(.17,.16,.147),t))*mix(1.,m.z,pres);gBosse=vec3(m.x,0.,m.y)*.8*pres;}` });
+diffuseColor.rgb=(terre?mix(vec3(.42,.31,.2),vec3(.52,.4,.27),t):mix(vec3(.1,.098,.094),vec3(.17,.16,.147),t))*mix(1.,m.z,pres);gBosse=vec3(m.x,0.,m.y)*.8*pres;
+if(vVoie.y>0.){float b=vVoie.y-abs(vVoie.x),e=max(fwidth(vVoie.x),.012);
+ if(!terre&&b<.95){ // poussière puis sable du bas-côté, au contour irrégulier
+  float k=smoothstep(.95,.1,b+(fbm(vMonde.xz*.9)-.5)*.9);vec3 a=matiere(4.,vMonde.xz/3.);diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.4,.32,.22),vec3(.5,.41,.29),t)*mix(1.,a.z,pres),k*.92);}
+ else if(!terre&&vVoie.w>2.5){ // axe discontinu et rives des grandes voies : convention, pas un relevé
+  float u=fbm(vMonde.xz*.7)*.5+bruit(vMonde.xz*7.)*.4,l=vVoie.w>9.?0.:bande(vVoie.x,-.07,.07,e)*step(fract(vVoie.z/9.),.36);l=max(l,bande(b,1.12,1.24,e));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.57,.53),l*step(u,.6)*(1.-smoothstep(.1,.5,pas)));}}}` });
   const teintes = ['#bdb8ae', '#cbc7be', '#d6d2c8', '#dcd6c4', '#e4d9b4', '#e6d3a0'].map((c) => new THREE.Color(c)), piste = new THREE.Color('#c9a878'), rail = new THREE.Color('#6d6a68');
-  const dalles = new Map(), dalle = (x, y) => { const d = +!dedans(x, y), k = `${d},${Math.floor(x / 2500)},${Math.floor(y / 2500)}`; return dalles.get(k) ?? dalles.set(k, { d, pos: [], col: [], idx: [] }).get(k); };
-  const ruban = (brut, w, c, ronds = true) => {
+  const dalles = new Map(), dalle = (x, y) => { const d = +!dedans(x, y), k = `${d},${Math.floor(x / 2500)},${Math.floor(y / 2500)}`; return dalles.get(k) ?? dalles.set(k, { d, pos: [], col: [], voie: [], idx: [] }).get(k); };
+  const ruban = (brut, w, c, ronds = true, cls = -1) => {
     const p = [brut[0]]; for (let i = 1; i < brut.length; i++) { const [a, b] = [brut[i - 1], brut[i]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 20)); for (let k = 1; k <= n; k++) p.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
-    const mi = p[p.length >> 1], D = dalle(...mi), pt = (x, y, h = .4) => { D.pos.push(x, alt(x, y) + h, -y); D.col.push(c.r, c.g, c.b); return D.pos.length / 3 - 1; };
-    let av = null;
+    const mi = p[p.length >> 1], D = dalle(...mi), pt = (x, y, q = 0, s = 0, h = .4) => { D.pos.push(x, alt(x, y) + h, -y); D.col.push(c.r, c.g, c.b); D.voie.push(q, cls < 1 ? 0 : w, s, cls); return D.pos.length / 3 - 1; };
+    let av = null, s = 0;
     p.forEach((v, i) => {
+      if (i) s += Math.hypot(v[0] - p[i - 1][0], v[1] - p[i - 1][1]);
       const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / l, dy = (b[1] - a[1]) / l;
       let e = w; if (i && i < p.length - 1) { const u = Math.hypot(v[0] - a[0], v[1] - a[1]) || 1; e = w / Math.max(.6, Math.abs(dx * (v[0] - a[0]) / u + dy * (v[1] - a[1]) / u)); }
-      const g = pt(v[0] - dy * e, v[1] + dx * e), d = pt(v[0] + dy * e, v[1] - dx * e);
+      const g = pt(v[0] - dy * e, v[1] + dx * e, -w, s), d = pt(v[0] + dy * e, v[1] - dx * e, w, s);
       if (av) D.idx.push(av[0], av[1], d, av[0], d, g); av = [g, d];
     });
-    if (ronds) for (const q of [p[0], p[p.length - 1]]) { const o = pt(...q), s = o + 1; for (let k = 0; k < 6; k++) pt(q[0] + Math.cos(k * Math.PI / 3) * w, q[1] + Math.sin(k * Math.PI / 3) * w); for (let k = 0; k < 6; k++) D.idx.push(o, s + k, s + (k + 1) % 6); }
+    if (ronds) for (const q of [p[0], p[p.length - 1]]) { const o = pt(...q), s = o + 1; for (let k = 0; k < 6; k++) pt(q[0] + Math.cos(k * Math.PI / 3) * w, q[1] + Math.sin(k * Math.PI / 3) * w, w); for (let k = 0; k < 6; k++) D.idx.push(o, s + k, s + (k + 1) % 6); }
   };
   const ordre = net.t.filter((t) => !(t.dr & 32)).sort((a, b) => a.cls - b.cls); let n = 0;
-  for (const t of ordre) { ruban(t.p, LARG[t.cls] / 2, t.dr & 64 ? piste : teintes[t.cls], t.cls > 0); if (!(++n % 12000)) await pause(); }
+  for (const t of ordre) { ruban(t.p, LARG[t.cls] / 2 + (t.cls && !dedans(...t.p[0]) ? .9 : 0), t.dr & 64 ? piste : teintes[t.cls], t.cls > 0, t.cls + ((t.dr & 3) === 3 ? 0 : 10)); if (!(++n % 12000)) await pause(); }
   for (const c of N.rails) for (const s of [-.75, .75]) { const p = []; let x = 0, y = 0; for (let i = 0; i < c.length; i += 2) p.push([(x += c[i]) / 10 + s, (y += c[i + 1]) / 10]); ruban(p, .12, rail, false); }
   for (const d of dalles.values()) {
     const g = new THREE.BufferGeometry(), nor = new Int8Array(d.pos.length); for (let i = 1; i < nor.length; i += 3) nor[i] = 127;
-    g.setAttribute('position', new THREE.Float32BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(d.col, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true)); g.setIndex(d.idx);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(d.pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(d.col, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3, true)); g.setAttribute('aVoie', new THREE.Float32BufferAttribute(d.voie, 4)); g.setIndex(d.idx);
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; rues[d.d].add(m);
   }
   // Flèches de sens unique : symbole de carte, pas un marquage relevé au sol.

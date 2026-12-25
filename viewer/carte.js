@@ -4,6 +4,7 @@ import { reperer, dresser } from './monuments.js';
 import { alea, styleDe, matieres, habiller, BRUITS, FACADE, SOL } from './realiste.js';
 import { Reseau } from './reseau.js';
 import { dessiner, trajet, nomArret } from './circulation.js';
+import { quartiers } from './quartiers.js';
 
 /* Repère : x = est, y = altitude, z = sud, en mètres. */
 const $ = (id) => document.getElementById(id);
@@ -58,14 +59,14 @@ for (const t of [tEau, tCiel, tRues]) { t.generateMipmaps = false; t.minFilter =
 const CIEL = `uniform vec3 zenith,horizon,halo,astre;
 vec3 cielVers(vec3 d){float s=max(dot(d,astre),0.);return mix(horizon,zenith,pow(clamp(d.y,0.,1.),.5))+halo*(pow(s,6.)*.16+pow(s,48.)*.3);}`;
 /** Lumière du ciel réduite là où les bâtiments le cachent (carte calculée d'après les volumes). */
-function eclairer(mat, { entete = '', carte = '', couleur = '', fin = '', murs = false, bruits = false } = {}) {
+function eclairer(mat, { entete = '', carte = '', couleur = '', fin = '', murs = false, bruits = false, voie = false } = {}) {
   const cle = 'e' + (eclairer.n = (eclairer.n ?? 0) + 1); // sans clé propre, three partagerait un seul programme
   mat.customProgramCacheKey = () => cle;
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uCiel);
-    s.vertexShader = `varying vec3 vMonde;${murs ? 'uniform float reel;attribute vec4 aMur;attribute vec3 aBat;attribute float aHaut;varying vec4 vMur;flat varying vec3 vBat;varying vec3 vNorM,vPied;varying float vNiveau;' : ''}\n` + s.vertexShader
+    s.vertexShader = `varying vec3 vMonde;${voie ? 'attribute vec4 aVoie;varying vec4 vVoie;' : ''}${murs ? 'uniform float reel;attribute vec4 aMur;attribute vec3 aBat;attribute float aHaut;varying vec4 vMur;flat varying vec3 vBat;varying vec3 vNorM,vPied;varying float vNiveau;' : ''}\n` + s.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>' + (murs ? '\ntransformed.y+=aHaut*reel;' : ''))
-      .replace('#include <project_vertex>', `#include <project_vertex>\nvMonde=(modelMatrix*vec4(transformed,1.)).xyz;${murs ? 'vNiveau=(transformed.y-aMur.y)/max(aBat.y,1.);vPied=vMonde+normal*3.;vNorM=normal;vMur=aMur;vBat=aBat;' : ''}`);
+      .replace('#include <project_vertex>', `#include <project_vertex>\nvMonde=(modelMatrix*vec4(transformed,1.)).xyz;${voie ? 'vVoie=aVoie;' : ''}${murs ? 'vNiveau=(transformed.y-aMur.y)/max(aBat.y,1.);vPied=vMonde+normal*3.;vNorM=normal;vMur=aMur;vBat=aBat;' : ''}`);
     s.fragmentShader = `varying vec3 vMonde;${murs ? 'varying float vNiveau;varying vec3 vNorM,vPied;' : ''}uniform sampler2D tCiel,tEau,tRues;uniform vec4 cadre,cadreR;uniform float relais;${CIEL}\n${bruits ? BRUITS : ''}${entete}\n` + s.fragmentShader
       .replace('#include <map_fragment>', carte || '#include <map_fragment>')
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + couleur)
@@ -147,13 +148,15 @@ outgoingLight=mix(outgoingLight,outgoingLight*(1.-F)+cielVers(R)*F+eclat,mer);}`
 const bati = new THREE.Group(), blocs = new Map();
 scene.add(bati);
 const cote = 600, toit = new THREE.Color(), blanc = new THREE.Color('#f4f1ea');
-D.batiments.forEach((b, n) => {
-  const bords = b[0].map(points);
+function former(b, bords) {
   bords.forEach((p, i) => { if (THREE.ShapeUtils.isClockWise(p) === (i === 0)) p.reverse(); });
   b.bords = bords;
   let x = 0, y = 0, bas = 1e9; for (const p of bords[0]) { x += p.x; y += p.y; bas = Math.min(bas, alt(p.x, p.y)); }
   b.x = x / bords[0].length; b.y = y / bords[0].length; b.bas = bas;
   b.haut = (b[1] === null ? Math.max(...bords[0].map((p) => alt(p.x, p.y))) + .5 : bas + b[1] / 10);
+}
+D.batiments.forEach((b, n) => {
+  former(b, b[0].map(points));
   const cle = Math.floor(b.x / cote) + ',' + Math.floor(b.y / cote);
   (blocs.get(cle) ?? blocs.set(cle, []).get(cle)).push(n);
 });
@@ -181,9 +184,8 @@ matOmbre.onBeforeCompile = (s) => { s.uniforms.reel = uCiel.reel; s.vertexShader
 // Rue carrossable la plus proche.
 const versRue = (x, y, max) => { const m = net.proche(x, y, max, (t) => t.cls && !(t.dr & 32)); return m && [m.x, m.y, m.d, m.cap]; };
 const facades = [];
-let fait = 0;
-for (const [cleBloc, liste] of blocs) {
-  if (!liste.length) continue;
+/** Monte un groupe de bâtiments. `loin` : quartier chargé en route, sans balcons. */
+function construire(liste, cleBloc = '', loin = false) {
   const pos = [], nor = [], col = [], ids = [], aM = [], aB = [], aH = [];
   for (const n of liste) {
     const b = D.batiments[n];
@@ -196,7 +198,7 @@ for (const [cleBloc, liste] of blocs) {
     volume(b, (x, h, y, nx, nh, ny, z, u = 0, m = null) => {
       if (m && m !== mur0) {
         mur0 = m; face = 0;
-        if (m[0] > 2.5) { const X = (m[1].x + m[2].x) / 2, Y = (m[1].y + m[2].y) / 2, s = versRue(X + nx * 6, Y + ny * 6, 13); if (s && (s[0] - X) * nx + (s[1] - Y) * ny > 0) { face = 1; if (!inconnu && cleBloc !== 'modeles') facades.push({ ax: m[1].x, ay: m[1].y, dx: (m[2].x - m[1].x) / m[0], dy: (m[2].y - m[1].y) / m[0], nx, ny, l: m[0], h: H, st, g, bas: b.bas }); } }
+        if (m[0] > 2.5) { const X = (m[1].x + m[2].x) / 2, Y = (m[1].y + m[2].y) / 2, s = versRue(X + nx * 6, Y + ny * 6, 13); if (s && (s[0] - X) * nx + (s[1] - Y) * ny > 0) { face = 1; if (!loin && !inconnu && cleBloc !== 'modeles') facades.push({ ax: m[1].x, ay: m[1].y, dx: (m[2].x - m[1].x) / m[0], dy: (m[2].y - m[1].y) / m[0], nx, ny, l: m[0], h: H, st, g, bas: b.bas }); } }
       }
       aM.push(u, b.bas, m ? m[0] : 0, m ? face : -1); aB.push(g, H, st); aH.push(z === 0 ? 0 : leve - (z === 2 && H > 3.4 ? .75 : 0));
       pos.push(x, h, -y); nor.push(nx * 127, nh * 127, -ny * 127); ids.push(n);
@@ -210,9 +212,10 @@ for (const [cleBloc, liste] of blocs) {
   g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col), 3, true));
   g.setAttribute('aMur', new THREE.Float32BufferAttribute(aM, 4)); g.setAttribute('aBat', new THREE.Float32BufferAttribute(aB, 3)); g.setAttribute('aHaut', new THREE.Float32BufferAttribute(aH, 1));
   g.ids = new Uint32Array(ids);
-  const m = new THREE.Mesh(g, matBati); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matOmbre; m.userData.remplace = cleBloc === 'modeles'; bati.add(m);
-  if (++fait % 12 === 0) await pause();
+  const m = new THREE.Mesh(g, matBati); m.castShadow = m.receiveShadow = true; m.customDepthMaterial = matOmbre; m.userData.remplace = cleBloc === 'modeles'; bati.add(m); return m;
 }
+let fait = 0;
+for (const [cle, liste] of blocs) { if (liste.length) construire(liste, cle); if (++fait % 12 === 0) await pause(); }
 
 // ---------------------------------------------------------------- réseau de circulation : toute la presqu'île
 const zoneFine = (x, y) => x > R.cadre[0] && x < R.cadre[0] + R.cadre[2] && y < R.cadre[1] && y > R.cadre[1] - R.cadre[3];
@@ -364,8 +367,9 @@ $('incliner').onclick = () => { const plat = controles.getPolarAngle() < .1; all
 // ---------------------------------------------------------------- vue depuis la rue
 const pieton = { actif: false, x: 0, y: 0, cap: 0, haut: 0, but: null, touches: new Set(), glisse: null };
 const murs = new Map();
-D.batiments.forEach((b) => { const p = b.bords[0]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of p) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
-  for (let i = Math.floor(x0 / 40); i <= Math.floor(x1 / 40); i++) for (let j = Math.floor(y0 / 40); j <= Math.floor(y1 / 40); j++) { const k = i * 1e4 + j; (murs.get(k) ?? murs.set(k, []).get(k)).push(b); } });
+const murer = (b) => { const p = b.bords[0]; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const q of p) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+  for (let i = Math.floor(x0 / 40); i <= Math.floor(x1 / 40); i++) for (let j = Math.floor(y0 / 40); j <= Math.floor(y1 / 40); j++) { const k = i * 1e4 + j; (murs.get(k) ?? murs.set(k, []).get(k)).push(b); } };
+D.batiments.forEach(murer);
 const dedans = (x, y) => (murs.get(Math.floor(x / 40) * 1e4 + Math.floor(y / 40)) ?? []).some((b) => { let k = false; for (const p of b.bords) for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i].y > y) !== (p[j].y > y) && x < (p[j].x - p[i].x) * (y - p[i].y) / (p[j].y - p[i].y) + p[i].x) k = !k; return k; });
 const passable = (x, y) => [[0, 0], [.6, 0], [-.6, 0], [0, .6], [0, -.6]].every(([a, b]) => !dedans(x + a, y + b));
 function descendre(x, y, cap = null) {
@@ -398,6 +402,12 @@ function marcher(dt) {
   const z = alt(p.x, p.y) + 1.7; camera.position.set(p.x, z, -p.y); camera.rotation.set(p.haut, -p.cap, 0, 'YXZ');
   controles.target.set(p.x + s * 30, z - 1.7, -p.y - c * 30);
 }
+// ---------------------------------------------------------------- quartiers, chargés au fil du déplacement
+const autour = await quartiers({ lire, tactile,
+  ajouter(p, h, src, teinte) { const b = [null, h, src, null, null, teinte]; former(b, [p.map(([x, y]) => new THREE.Vector2(x, y))]); murer(b); return D.batiments.push(b) - 1; },
+  construire: (ids) => ids.length ? construire(ids, '', true) : null,
+  planter: (l) => decor.planter(l),
+  jeter(l) { for (const o of l) { o.removeFromParent(); o.geometry?.dispose(); o.userData.jeter?.(); } } });
 $('rue').onclick = () => (pieton.actif ? remonter() : descendre(controles.target.x, -controles.target.z));
 
 // ---------------------------------------------------------------- recherche
@@ -474,6 +484,7 @@ let avant = performance.now();
 function image_(t) {
   const dt = Math.min(.4, (t - avant) / 1000); avant = t;
   if (route.avancer(dt)) sale = true; else if (pieton.actif) marcher(dt); else { suivreVol(dt); controles.update(); }
+  { const c = controles.target; if (autour.suivre(c.x, -c.z, camera.position.distanceTo(c))) sale = true; }
   if (sale) { sale = false; preparerVue(); renderer.render(scene, camera); ecrire(); }
   requestAnimationFrame(image_);
 }
@@ -483,4 +494,4 @@ aller(330, 700, innerWidth < 700 ? 1900 : 1500, 20, 60, true);
 suivreVol(1);
 document.body.dataset.etat = 'pret';
 requestAnimationFrame(image_);
-window.carte = { D, N, net, circ, route, trouver, pieton, descendre, remonter, decor, passable, aller, choisir, renderer, redessiner, camera, controles, lieux, bati, publics };
+window.carte = { autour, D, N, net, circ, route, trouver, pieton, descendre, remonter, decor, passable, aller, choisir, renderer, redessiner, camera, controles, lieux, bati, publics };
