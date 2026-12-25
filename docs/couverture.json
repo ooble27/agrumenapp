@@ -1,0 +1,65 @@
+{
+  "perimetre": {
+    "commune": "Commune de Dakar-Plateau",
+    "terre_km2": 5.36
+  },
+  "versions": {
+    "overture": "2026-12-16.0",
+    "osm": "2026-12-05",
+    "google_2_5d": "2023-06-30",
+    "google_empreintes": "v3 (mai 2023)",
+    "relief": "Copernicus DEM GLO-30"
+  },
+  "routes": {
+    "km_total": 120.9,
+    "km_rues": 80.7,
+    "km_service": 37.1,
+    "km_pieton": 3.1,
+    "rues_nommees_pct": 83.1,
+    "rues_sens_unique_pct": 43.4,
+    "rues_vitesse_connue_pct": 7.9,
+    "largeurs_connues": 0,
+    "ponts": 9,
+    "tunnels": 2,
+    "carrefours_relies_pct": 99.6,
+    "troncons_isoles": 2
+  },
+  "batiments": {
+    "total": 7061,
+    "par_source": {
+      "google": 4061,
+      "osm": 1335,
+      "microsoft": 1262,
+      "google+": 403
+    },
+    "surface_km2": 1.47,
+    "nommes": 92,
+    "couverture_overture_pct": 60.8,
+    "couverture_finale_pct": 65.3,
+    "bati_detecte_ha": 150.1,
+    "sans_empreinte": 1425,
+    "sans_empreinte_ha": 31.2,
+    "traverses_par_un_axe_de_rue": 0
+  },
+  "hauteurs": {
+    "connues_pct": 69.3,
+    "connues_surface_pct": 90.0,
+    "inconnues": 2166,
+    "mediane_m": 7.5,
+    "max_m": 83.0,
+    "controle_etages_osm": {
+      "batiments": 59,
+      "metres_par_etage_median": 3.53,
+      "p10": 2.62,
+      "p90": 4.56
+    }
+  },
+  "relief": {
+    "altitude_sous_batiments_m": [
+      3.2,
+      16.5,
+      39.1
+    ],
+    "utilise": false
+  }
+}
