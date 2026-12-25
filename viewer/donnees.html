@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Plateau de Dakar en 3D</title>
+<meta name="claude:search" content="Carte 3D interactive du Plateau de Dakar : rues d'OpenStreetMap et bâtiments ouverts en volumes. On tourne autour du quartier, on cherche une rue, on touche un bâtiment pour voir sa hauteur et sa source, et on affiche les données manquantes. Maquette urbaine claire sur fond d'océan ; jumeau numérique, plan 3D.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="donnees.css">
+<script type="importmap">{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head>
+<body>
+<canvas id="scene" aria-label="Vue 3D du Plateau"></canvas>
+<div id="etiquettes" aria-hidden="true"></div>
+
+<main id="panneau">
+  <header>
+    <h1>Plateau de Dakar</h1>
+    <button id="replier" aria-expanded="true" aria-controls="contenu">Réduire</button>
+  </header>
+  <form id="recherche">
+    <label for="q">Trouver une rue ou un bâtiment</label>
+    <div><input id="q" list="noms" autocomplete="off" placeholder="Avenue…"><button>Aller</button></div>
+    <datalist id="noms"></datalist>
+    <p id="reponse" role="status"></p>
+  </form>
+  <div id="contenu">
+    <nav id="vues" aria-label="Points de vue"></nav>
+    <fieldset id="couleur"><legend>Colorer les bâtiments par</legend>
+      <label><input type="radio" name="c" id="c-hauteur" value="hauteur" checked>Hauteur</label>
+      <label><input type="radio" name="c" id="c-source" value="source">Source</label>
+    </fieldset>
+    <ul id="legende"></ul>
+    <fieldset id="couches"><legend>Afficher</legend>
+      <label><input type="checkbox" id="k-noms" checked>Noms des rues</label>
+      <label><input type="checkbox" id="k-sens">Sens uniques</label>
+      <label><input type="checkbox" id="k-manquants" checked>Bâti sans empreinte</label>
+    </fieldset>
+    <section>
+      <h2>Ce que les données couvrent</h2>
+      <dl id="chiffres"></dl>
+      <p>Hauteurs estimées par satellite en 2023, pas mesurées. Largeurs de rues dessinées par convention : aucune n'est renseignée. Sol affiché à plat.</p>
+      <p class="credit">© contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Overture Maps, Google Open Buildings, Microsoft</p>
+    </section>
+  </div>
+</main>
+
+<aside id="fiche" hidden><button id="fermer" aria-label="Fermer la fiche">Fermer</button><h2></h2><dl></dl></aside>
+<div id="attente" role="status">Chargement du quartier…</div>
+<script type="module" src="donnees.js"></script>
+</body>
+</html>
