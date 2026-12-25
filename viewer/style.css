@@ -7,15 +7,15 @@ button,input{font:inherit;color:inherit}
 button{min-height:40px;border:0;background:#fff;cursor:pointer;font-weight:500}button:hover{background:#eef2f4}
 :focus-visible{outline:2px solid #1f6fb2;outline-offset:1px}
 [hidden]{display:none!important}
-#recherche,#vue,#bas,#fiche,#sources{position:fixed;background:#fff;border-radius:6px;box-shadow:0 1px 4px #0b1a2540}
-#recherche{left:16px;top:16px;width:min(400px,calc(100% - 32px));display:flex;flex-wrap:wrap;align-items:center;overflow:hidden}
+#recherche,#vue,#bas,#fiche,#sources,#trajet,#guide{position:fixed;background:#fff;border-radius:6px;box-shadow:0 1px 4px #0b1a2540}
+#recherche{left:16px;top:16px;width:min(460px,calc(100% - 32px));display:flex;flex-wrap:wrap;align-items:center;overflow:hidden}
 h1{font-size:19px;font-weight:600;margin:0;padding:0 14px 0 16px}
 #q{flex:1;height:46px;border:0;border-left:1px solid var(--trait);padding:0 12px;background:none;outline-offset:-3px}
-#recherche button{height:46px;padding:0 16px}
+#recherche button{height:46px;padding:0 12px}
 #reponse{flex-basis:100%;margin:0;padding:8px 16px;border-top:1px solid var(--trait)}#reponse:empty{display:none}
 #vue{right:16px;top:16px;display:grid;width:44px;overflow:hidden}
 #vue button{height:44px;padding:0;font-size:20px;display:grid;place-items:center}#vue button+button{border-top:1px solid var(--trait)}#vue #incliner{font-size:14px}
-#bas{left:16px;bottom:16px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:4px 6px 4px 16px;max-width:min(860px,calc(100% - 32px))}
+#bas{left:16px;bottom:16px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;padding:4px 6px 4px 16px;max-width:min(1200px,calc(100% - 32px))}
 #bas label{display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer}
 #bas input{accent-color:#1f6fb2;margin:0}#h{width:150px}#heure{font-variant-numeric:tabular-nums;display:inline-block;min-width:3.1em}
 fieldset{display:flex;gap:16px;border:0;margin:0;padding:0}.cache{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
@@ -34,7 +34,19 @@ body[data-etat=pret] #attente{display:none}
 #noms{position:fixed;inset:0;pointer-events:none;overflow:hidden}
 #noms span{position:absolute;left:0;top:0;white-space:nowrap;will-change:transform;color:#fff;font-weight:500;font-size:13px;text-shadow:0 0 3px #0c1820,0 0 3px #0c1820,0 1px 6px #0c1820}
 #noms .q1{font-size:17px;font-weight:600}#noms .q0{font-size:14px}#noms .l{font-size:13px;color:#fff3cf}
+#trajet{left:16px;top:76px;width:min(460px,calc(100% - 32px));max-height:calc(100% - 92px);padding:14px 16px;display:flex;flex-direction:column;gap:8px;z-index:2}
+#trajet h2{font-size:18px;font-weight:600;margin:0}#t-champs{display:grid;gap:8px}#t-champs label{display:grid;grid-template-columns:64px 1fr;align-items:center}
+#t-champs input{height:42px;border:1px solid #aab4bb;border-radius:4px;padding:0 10px;background:#fff}
+.rangee{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}.rangee label{display:flex;gap:6px;align-items:center;min-height:40px}.rangee input{accent-color:#1f6fb2;margin:0}
+.rangee button{border:1px solid #aab4bb;border-radius:4px;padding:0 12px}.action,.rangee .action{background:#1f6fb2;color:#fff;border:0;border-radius:4px;padding:0 16px}.action:hover{background:#185a91}
+#fiche .action{margin-top:10px}#t-etat{margin:0;font-weight:500}#t-etat:empty,#t-liste:empty{display:none}
+#t-liste{margin:0;padding:0;list-style:none;overflow:auto;min-height:0;border-top:1px solid var(--trait)}#t-liste li{display:flex;justify-content:space-between;gap:12px;padding:8px 6px 8px 0;border-bottom:1px solid var(--trait)}#t-liste span{white-space:nowrap;color:#4b5a65;font-variant-numeric:tabular-nums}
+#guide{left:16px;top:16px;width:min(400px,calc(100% - 32px));padding:14px 16px;z-index:2}#guide p{margin:0}#guide strong{display:block;font-size:30px;line-height:1.15;font-weight:600;font-variant-numeric:tabular-nums}#g-geste{font-size:18px}#g-mode,#g-reste{color:#4b5a65;font-size:14px}#guide button{margin-top:10px;border:1px solid #aab4bb;border-radius:4px;padding:0 16px}
+body[data-trajet] #bas{display:none}
+body[data-guide] :is(#recherche,#bas,#vue,#fiche){display:none!important}
+#noms .t{font-size:13px;font-weight:600;background:#14804a;text-shadow:none;padding:1px 6px;border-radius:3px;margin-top:-20px}#noms .t.ter{background:#b0302a}#noms .b{font-size:12px;margin-top:-14px}
 @media(max-width:700px){
+  body[data-trajet] :is(#bas,#vue){display:none!important}#trajet{max-height:56%}#ouvrir-trajet{padding:0 10px!important}h1{display:none}
   #fiche{right:16px;left:16px;top:auto;bottom:122px;width:auto}#vue{top:78px}
   #bas{right:16px;gap:0 14px}#soleil{flex-basis:100%}#h{flex:1;width:auto}#soleil span{white-space:nowrap}
 }

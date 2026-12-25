@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 import { alea, styleDe, matieres, habiller, BRUITS, FACADE, SOL } from './realiste.js';
+import { Reseau } from './reseau.js';
+import { dessiner, trajet, nomArret } from './circulation.js';
 
 /* Repère : x = est, y = altitude, z = sud, en mètres. */
 const $ = (id) => document.getElementById(id);
@@ -21,14 +23,16 @@ controles.listenToKeyEvents(renderer.domElement);
 
 // ---------------------------------------------------------------- données
 const lire = async (f) => { const r = await fetch('data/' + f); if (!r.ok) throw new Error(f); return r; };
-const [D, relief, R, tMat, image, tEau, tCiel, tRues] = await Promise.all([
+const [D, N, relief, R, tMat, image, tEau, tCiel, tRues] = await Promise.all([
   lire('ville.json').then((r) => r.json()),
+  lire('reseau.json').then((r) => r.json()),
   lire('relief.json').then((r) => r.json()).then((z) => new Int16Array(z)),
   lire('realisme.json').then((r) => r.json()),
   matieres('data/matieres.jpg', renderer),
   ...['satellite.jpg', 'eau.png', 'ciel.jpg', 'rues.png'].map((f) => new THREE.TextureLoader().loadAsync('data/' + f)),
 ]).catch((e) => { $('attente').textContent = 'La carte n’a pas pu être chargée. Rechargez la page.'; throw e; });
 const [IX, IY, IL, IH] = D.image, [NC, NL, PAS] = D.relief;
+const net = new Reseau(N);
 const points = (a) => { const p = []; let x = 0, y = 0; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2((x += a[i]) / 10, (y += a[i + 1]) / 10)); return p; };
 
 /** Altitude du sol, interpolée sur les mêmes triangles que le maillage affiché. */
@@ -169,22 +173,8 @@ const matBati = eclairer(new THREE.MeshLambertMaterial({ vertexColors: true, sid
 const matOmbre = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
 matOmbre.onBeforeCompile = (s) => { s.uniforms.reel = uCiel.reel; s.vertexShader = 'uniform float reel;attribute float aHaut;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y+=aHaut*reel;'); };
 
-// Rue la plus proche d'un point, sur une grille de 20 m.
-const grille = new Map(), G = 20;
-D.rues.forEach((r) => {
-  const p = points(r[0]);
-  for (let i = 1; i < p.length; i++) { const [a, b] = [p[i - 1], p[i]], s = [a.x, a.y, b.x, b.y, r];
-    for (let x = Math.floor(Math.min(a.x, b.x) / G); x <= Math.floor(Math.max(a.x, b.x) / G); x++) for (let y = Math.floor(Math.min(a.y, b.y) / G); y <= Math.floor(Math.max(a.y, b.y) / G); y++) { const k = x * 1e4 + y; (grille.get(k) ?? grille.set(k, []).get(k)).push(s); } }
-});
-function versRue(x, y, max, tout = false) {
-  let m = null, d = max; const n = Math.ceil(max / G), gx = Math.floor(x / G), gy = Math.floor(y / G);
-  for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) for (const s of grille.get((gx + i) * 1e4 + gy + j) ?? []) {
-    if (!tout && !s[4][1]) continue;
-    const dx = s[2] - s[0], dy = s[3] - s[1], l = dx * dx + dy * dy, t = l ? Math.min(1, Math.max(0, ((x - s[0]) * dx + (y - s[1]) * dy) / l)) : 0, px = s[0] + dx * t, py = s[1] + dy * t, e = Math.hypot(px - x, py - y);
-    if (e < d) { d = e; m = [px, py, e, Math.atan2(dx, dy), s[4]]; }
-  }
-  return m;
-}
+// Rue carrossable la plus proche.
+const versRue = (x, y, max) => { const m = net.proche(x, y, max, (t) => t.cls && !(t.dr & 32)); return m && [m.x, m.y, m.d, m.cap]; };
 const facades = [];
 let fait = 0;
 for (const liste of blocs.values()) {
@@ -218,29 +208,14 @@ for (const liste of blocs.values()) {
   if (++fait % 12 === 0) await pause();
 }
 
-// ---------------------------------------------------------------- rues : tracés OSM drapés sur le relief
-const LARG = [2.2, 4, 5.5, 7, 9, 11];
-const matRues = eclairer(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .94, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
-const rues = new THREE.Group(); scene.add(rues);
-{
-  const pos = [], col = [], teintes = ['#bdb8ae', '#cbc7be', '#d6d2c8', '#dcd6c4', '#e4d9b4', '#e6d3a0'].map((c) => new THREE.Color(c));
-  const tri = (c, ...p) => { for (const [x, y] of p) { pos.push(x, alt(x, y) + .45, -y); col.push(c.r, c.g, c.b); } };
-  D.rues.sort((a, b) => a[1] - b[1]);
-  for (const r of D.rues) {
-    const brut = points(r[0]), p = [brut[0]], w = LARG[r[1]] / 2, c = teintes[r[1]];
-    for (let i = 1; i < brut.length; i++) { const n = Math.ceil(brut[i].distanceTo(brut[i - 1]) / 15); for (let k = 1; k <= n; k++) p.push(brut[i - 1].clone().lerp(brut[i], k / n)); }
-    r.p = p; r.l = p.reduce((s, v, i) => s + (i ? v.distanceTo(p[i - 1]) : 0), 0);
-    const bord = p.map((v, i) => {
-      const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], d = b.clone().sub(a).normalize();
-      const u = i && i < p.length - 1 ? v.clone().sub(a).normalize() : d, e = w / Math.max(.6, Math.abs(d.dot(u)));
-      return [[v.x - d.y * e, v.y + d.x * e], [v.x + d.y * e, v.y - d.x * e]];
-    });
-    for (let i = 1; i < p.length; i++) { const [a, b] = bord[i - 1], [e, f] = bord[i]; tri(c, a, b, f); tri(c, a, f, e); }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => i % 3 === 1 ? 1 : 0), 3));
-  const m = new THREE.Mesh(g, matRues); m.receiveShadow = true; rues.add(m);
+// ---------------------------------------------------------------- réseau de circulation : toute la presqu'île
+const zoneFine = (x, y) => x > R.cadre[0] && x < R.cadre[0] + R.cadre[2] && y < R.cadre[1] && y > R.cadre[1] - R.cadre[3];
+const circ = await dessiner({ N, net, alt, eclairer, uCiel, dedans: zoneFine, tactile, pause });
+scene.add(circ.groupe);
+// Hors de la zone détaillée, les passages piétons relevés sont peints sur les rubans.
+for (const [x, y, a, peint, cls] of N.passages) if (peint && !zoneFine(x / 10, y / 10)) {
+  const w = [2.2, 4, 5.5, 7, 9, 11][cls], c = Math.cos(a / 1000), s = Math.sin(a / 1000);
+  for (let o = -w / 2 + .5; o < w / 2 - .2; o += 1) R.marques.push(x - (s * o + c * 1.3) * 10, y + (c * o - s * 1.3) * 10, a, 26, 48);
 }
 
 // ---------------------------------------------------------------- mode réaliste : habillage plausible
@@ -262,22 +237,26 @@ const nommer = (texte, x, y, cls, prio, portee) => noms.push({ texte, v: new THR
 for (const [t, x, y, g] of D.quartiers) nommer(t, x / 10, y / 10, 'q' + g, g ? 100 : 80, g ? 30000 : 8000);
 for (const [t, x, y, a] of D.lieux) nommer(t, x / 10, y / 10, 'l', 40 + Math.min(30, a / 1000), a > 8000 ? 2600 : 900);
 const voies = new Map();
-for (const r of D.rues) if (r[2]) (voies.get(r[2]) ?? voies.set(r[2], []).get(r[2])).push(r);
+for (const t of net.t) if (t.nom) (voies.get(t.nom) ?? voies.set(t.nom, []).get(t.nom)).push(t);
 for (const [t, l] of voies) {
-  l.sort((a, b) => b.l - a.l);
-  for (const r of l.slice(0, 1 + Math.floor(l.length / 14))) { const m = r.p[r.p.length >> 1]; nommer(t, m.x, m.y, 'r', 10 + r[1] * 5, 450 + r[1] * 420); }
+  l.sort((a, b) => b.l - a.l); const mis = [];
+  for (const r of l) { // un nom tous les 700 m au plus serré
+    const m = r.p[r.p.length >> 1]; if (mis.length > 30 || mis.some((q) => Math.hypot(q[0] - m[0], q[1] - m[1]) < 700)) continue;
+    mis.push(m); nommer(t, m[0], m[1], 'r', 10 + r.cls * 5, 450 + r.cls * 420);
+  }
 }
+for (const a of N.arrets) if (a[3]) nommer(nomArret(a), a[1] / 10, a[2] / 10, 't', 75, 5200); else if (a[0]) nommer(a[0], a[1] / 10, a[2] / 10, 'b', 8, 420);
 noms.sort((a, b) => b.prio - a.prio);
 const P = new THREE.Vector3(), rayon = new THREE.Raycaster();
 function ecrire() {
   const L = innerWidth, H = innerHeight, pris = [], max = L < 700 ? 22 : 48, d0 = camera.position.distanceTo(controles.target);
   for (const n of noms) {
-    const d = camera.position.distanceTo(n.v); let ok = $('c-noms').checked && d < (pieton.actif ? (n.cls === 'r' ? 160 : n.cls === 'l' ? 110 : 0) : n.portee) && pris.length < max && !(n.cls[0] === 'q' && d0 < 500);
+    const d = camera.position.distanceTo(n.v); let ok = $('c-noms').checked && ('tb'.includes(n.cls) ? $('c-trans').checked : true) && d < (pieton.actif ? (n.cls === 'r' ? 160 : n.cls === 'l' ? 110 : 0) : n.portee) && pris.length < max && !(n.cls[0] === 'q' && d0 < 500);
     if (ok) {
       P.copy(n.v).project(camera); const x = (P.x + 1) / 2 * L, y = (1 - P.y) / 2 * H, w = n.texte.length * (n.cls === 'q1' ? 4.8 : 3.8) + 8;
       ok = P.z < 1 && x > w && x < L - w && y > 70 && y < H - 70 && !pris.some((q) => Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < 24 || q[3] === n.texte && Math.hypot(q[0] - x, q[1] - y) < 620);
       if (ok) {
-        if (!n.e) { n.e = document.createElement('span'); n.e.className = n.cls; n.e.textContent = n.texte; $('noms').append(n.e); }
+        if (!n.e) { n.e = document.createElement('span'); n.e.className = n.cls + (n.texte.startsWith('TER ') ? ' ter' : ''); n.e.textContent = n.texte; $('noms').append(n.e); }
         pris.push([x, y, w, n.texte]); n.e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
       }
     }
@@ -303,12 +282,26 @@ function choisir(n) {
   else { e('p', '').append(Object.assign(document.createElement('strong'), { textContent: Math.round(b[1] / 10) + ' m' })); e('p', SRC[b[2]]); }
   if (uCiel.reel.value) e('p', 'Façade imaginée.').className = 'note';
 }
+function montrerArret(a) {
+  choisir(null); $('fiche').hidden = false; const f = $('fiche').lastElementChild, e = (t, s) => { const x = document.createElement(t); x.textContent = s; f.append(x); return x; };
+  f.replaceChildren(); e('h2', a[0] || 'Arrêt de bus'); e('p', a[3] ? ['', 'Station du BRT', 'Gare du TER'][a[3]] : a[4] || 'Arrêt de bus, réseau non précisé');
+  if (a[5]) e('p', `Lignes relevées : ${a[5].replace(/;/g, ', ')}`); e('p', 'Position relevée dans OpenStreetMap.').className = 'note';
+  const b = e('button', 'Y aller'); b.className = 'action'; b.onclick = () => { $('fiche').hidden = true; if (!route.ouvert) route.ouvrir(true); route.fixer('a', [a[1] / 10, a[2] / 10], nomArret(a)); route.etat.champ = 'de'; };
+}
 let appui;
 renderer.domElement.addEventListener('pointerdown', (e) => { appui = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!appui || Math.hypot(e.clientX - appui[0], e.clientY - appui[1]) > 5) return;
   rayon.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
-  const t = bati.visible ? rayon.intersectObject(bati)[0] : null;
+  if (route.guide) return;
+  const t = bati.visible ? rayon.intersectObject(bati)[0] : null, ar = pieton.actif ? null : circ.toucher(e.clientX, e.clientY, camera);
+  if (route.ouvert && !pieton.actif) { // panneau ouvert : le point touché devient le départ ou l'arrivée
+    if (ar) return route.toucher([ar[1] / 10, ar[2] / 10], nomArret(ar));
+    if (t) { const b = D.batiments[t.object.geometry.ids[t.face.a]]; return route.toucher([t.point.x, -t.point.z], b[3]); }
+    const { origin: o, direction: v } = rayon.ray; if (v.y > -.01) return; let z = 10; for (let i = 0; i < 12; i++) { const k = (z - o.y) / v.y; z = alt(o.x + v.x * k, -(o.z + v.z * k)); }
+    const k = (z - o.y) / v.y; return route.toucher([o.x + v.x * k, -(o.z + v.z * k)]);
+  }
+  if (ar) return montrerArret(ar);
   if (pieton.actif) { // un clic au sol fait avancer jusque-là
     const { origin: o, direction: d } = rayon.ray, k = d.y < -.005 ? (alt(pieton.x, pieton.y) - o.y) / d.y : 1e9;
     if (k < 90 && !(t && t.distance < k)) { pieton.but = [o.x + d.x * k, -(o.z + d.z * k)]; choisir(null); return; }
@@ -383,35 +376,49 @@ $('rue').onclick = () => (pieton.actif ? remonter() : descendre(controles.target
 
 // ---------------------------------------------------------------- recherche
 const lieux = new Map();
-for (const [t, l] of voies) { const m = l[0].p[l[0].p.length >> 1]; lieux.set(t, [m.x, m.y, 420]); }
+for (const [t, x, y] of N.lieux) lieux.set(t, [x / 10, y / 10, 420]);
+for (const [t, x, y] of N.rues) lieux.set(t, [x / 10, y / 10, 420]);
+for (const a of N.arrets) if (a[0]) lieux.set(nomArret(a), [a[1] / 10, a[2] / 10, 420]);
 for (const [t, x, y] of D.quartiers) lieux.set(t, [x / 10, y / 10, 1500]);
 for (const [t, x, y, a] of D.lieux) lieux.set(t, [x / 10, y / 10, Math.max(380, Math.sqrt(a) * 4)]);
 $('liste').append(...[...lieux.keys()].sort((a, b) => a.localeCompare(b, 'fr')).map((t) => new Option(t, t)));
 const plat = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, ' ').trim();
 const index = [...lieux.keys()].map((t) => [plat(t), t]).sort((a, b) => a[0].length - b[0].length);
-function chercher() {
-  const q = plat($('q').value); if (!q) return;
+function trouver(texte) {
+  const q = plat(texte); if (!q) return null;
   const t = (index.find((i) => i[0] === q) ?? index.find((i) => i[0].startsWith(q)) ?? index.find((i) => q.split(/\s+/).every((m) => i[0].includes(m))))?.[1];
+  return t ? { nom: t, p: lieux.get(t).slice(0, 2) } : null;
+}
+function chercher() {
+  if (!$('q').value.trim()) return;
+  const t = trouver($('q').value)?.nom;
   $('reponse').textContent = t ? '' : 'Aucun nom correspondant dans les données.';
   if (t) { $('q').value = t; $('q').blur(); aller(...lieux.get(t), null, 55); }
 }
 $('recherche').onsubmit = (e) => { e.preventDefault(); chercher(); };
 $('q').oninput = (e) => { $('reponse').textContent = ''; if (lieux.has(e.target.value) && e.inputType !== 'insertText') chercher(); };
 
+// ---------------------------------------------------------------- itinéraire
+const route = trajet({ net, alt, scene, camera, controles, redessiner, chercher: trouver, stopVol: () => { vol = null; if (pieton.actif) remonter(); vol = null; }, surMobile: () => innerWidth < 700,
+  cadrer(p) { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const [x, y] of p) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    if (pieton.actif) remonter(); const e = Math.max((x1 - x0) / Math.min(1.3, camera.aspect), y1 - y0, 200); const large = innerWidth > 700; // le panneau couvre la gauche, ou le haut sur téléphone
+    aller((x0 + x1) / 2 - (large ? e * .32 : 0), (y0 + y1) / 2 + (large ? 0 : e * .55), e * (large ? 1.9 : 3), 0, 20); } });
+
 // ---------------------------------------------------------------- réglages
 $('h').oninput = () => { placerSoleil(+$('h').value); redessiner(); };
 function changerMode() {
   const reel = $('m-reel').checked; uCiel.reel.value = uCiel.relais.value = +reel; choisir(null);
-  decor.groupe.visible = reel && bati.visible; arbresOsm.visible = !reel; rues.visible = !reel && $('c-rues').checked;
-  $('c-rues').parentElement.hidden = reel; $('avis').hidden = !reel; redessiner();
+  decor.groupe.visible = reel && bati.visible; arbresOsm.visible = !reel; circ.rues[0].visible = !reel && $('c-rues').checked; circ.rues[1].visible = $('c-rues').checked; circ.mobilier.visible = reel;
+  circ.arrets.visible = $('c-trans').checked; circ.fleches.forEach((g, i) => { g.visible = $('c-trans').checked; g.position.y = i || !reel ? 0 : -.44; });
+  $('avis').hidden = !reel; redessiner();
 }
 $('m-reel').onchange = $('m-donnees').onchange = $('c-rues').onchange = changerMode;
 $('c-bati').onchange = (e) => { bati.visible = e.target.checked; changerMode(); };
-$('c-noms').onchange = redessiner;
+$('c-noms').onchange = redessiner; $('c-trans').onchange = changerMode;
 $('infos').onclick = () => { $('sources').hidden = false; $('sources').querySelector('button').focus(); };
 $('fiche').querySelector('button').onclick = () => choisir(null);
 $('sources').querySelector('button').onclick = () => { $('sources').hidden = true; $('infos').focus(); };
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('sources').hidden) $('sources').hidden = true; else if (!$('fiche').hidden) choisir(null); else remonter(); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('sources').hidden) $('sources').hidden = true; else if (route.guide) route.arreter(); else if (!$('fiche').hidden) choisir(null); else remonter(); } });
 
 // ---------------------------------------------------------------- boucle : on ne redessine que si quelque chose change
 function dimensionner() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); redessiner(); }
@@ -430,6 +437,7 @@ function preparerVue() {
   soleil.target.position.copy(ombreAxe); soleil.position.copy(ombreAxe).addScaledVector(versSoleil, 5000);
   Object.assign(o, { left: -e, right: e, top: e, bottom: -e, near: 100, far: 10000 }); o.updateProjectionMatrix();
   soleil.shadow.bias = -.00015; soleil.shadow.normalBias = Math.max(.3, pas * 1.2);
+  circ.voir(camera.position, d, pieton.actif); route.tailler(innerHeight);
   if (decor.groupe.visible) decor.voir(camera.position, pieton.actif ? .8 : 1);
   $('nord').firstElementChild.style.transform = `rotate(${controles.getAzimuthalAngle()}rad)`;
   $('incliner').textContent = controles.getPolarAngle() < .1 ? '3D' : '2D';
@@ -437,7 +445,7 @@ function preparerVue() {
 let avant = performance.now();
 function image_(t) {
   const dt = Math.min(.4, (t - avant) / 1000); avant = t;
-  if (pieton.actif) marcher(dt); else { suivreVol(dt); controles.update(); }
+  if (route.avancer(dt)) sale = true; else if (pieton.actif) marcher(dt); else { suivreVol(dt); controles.update(); }
   if (sale) { sale = false; preparerVue(); renderer.render(scene, camera); ecrire(); }
   requestAnimationFrame(image_);
 }
@@ -447,4 +455,4 @@ aller(330, 700, innerWidth < 700 ? 1900 : 1500, 20, 60, true);
 suivreVol(1);
 document.body.dataset.etat = 'pret';
 requestAnimationFrame(image_);
-window.carte = { D, pieton, descendre, remonter, decor, passable, aller, choisir, renderer, redessiner, camera, controles, lieux, bati };
+window.carte = { D, N, net, circ, route, trouver, pieton, descendre, remonter, decor, passable, aller, choisir, renderer, redessiner, camera, controles, lieux, bati };

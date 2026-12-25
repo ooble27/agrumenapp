@@ -167,7 +167,7 @@ sortie = {
     "image": [ts.c - ORIGINE[0], ts.f - ORIGINE[1], pix.shape[1] * 10, pix.shape[0] * 10],
     "ciel": [round(x0 - ORIGINE[0], 1), round(y1 - ORIGINE[1], 1), taille[1] * 2, taille[0] * 2],
     "relief": [sol.shape[1], sol.shape[0], PAS],
-    "batiments": batiments, "rues": rues, "quartiers": quartiers, "lieux": list(lieux.values()),
+    "batiments": batiments, "quartiers": quartiers, "lieux": list(lieux.values()),
     "arbres": [dm([q.coords[0]]) for q in arbres],
 }
 f = PUBLIC / "ville.json"

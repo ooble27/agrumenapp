@@ -53,7 +53,28 @@ Les dossiers des étapes 2 à 5 ne sont pas créés.
 | Façades, fenêtres, balcons, couleurs de murs | tirées au sort selon la hauteur, fixes d'une visite à l'autre |
 | Matières | photos Poly Haven (CC0), pas prises à Dakar |
 | Largeur des chaussées, trottoirs | déduites de l'écart entre façades (`04_realisme.py`) |
-| Marquages au sol | pointillés et passages piétons aux carrefours des grandes rues |
+| Marquages au sol | pointillés des grandes rues à double sens. Les passages piétons sont ceux d'OSM |
+| Lampadaires, feux, clôtures, poteaux d'arrêt | place réelle (OSM), forme générique |
 | Arbres | un par pixel Sentinel-2 vert (NDVI > 0,3), à 10 m près ; forme et espèce imaginées |
 | Hauteur inconnue | un rez-de-chaussée |
 | Nuages | effet de rendu |
+
+## Réseau et itinéraires
+
+`06_reseau.py` coupe les rues aux carrefours et garde ce qu'OpenStreetMap sait : sens uniques, accès, interdictions de tourner, revêtement, limites de vitesse. `viewer/reseau.js` calcule le trajet dans le navigateur (A* sur les couples tronçon + sens) ; aucune position ne part sur un serveur.
+
+- 63 585 tronçons, 3 398 km ouverts aux voitures, dont 3 365 reliés entre eux dans les deux sens.
+- Contrôle : 120 trajets tirés au hasard donnent le même coût qu'un Dijkstra indépendant (scipy).
+- Sans limite connue (98 % des tronçons), une allure par type de rue sert à préférer les grands axes. Ce n'est pas une mesure : aucune durée n'est affichée.
+
+Ce qui manque pour un guidage professionnel :
+
+| Donnée | État dans OSM | Source possible |
+|---|---|---|
+| Interdictions de tourner | 8 relevées | relevé terrain, autorité routière |
+| Feux | 59 relevés | relevé terrain |
+| Limites de vitesse | 954 tronçons | relevé terrain |
+| Nombre et largeur des voies | presque rien | relevé terrain, images à 30 cm ou drone |
+| Tracé du couloir BRT | très partiel ; 23 stations placées | opérateur |
+| Lignes et horaires de bus | aucun jeu ouvert trouvé | CETUD, Dakar Dem Dikk, AFTU |
+| Trafic et travaux | rien | mesures GPS, puis calage |

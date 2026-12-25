@@ -162,12 +162,12 @@ function palmier(graine) {
   return [mergeGeometries(bois), mergeGeometries(cartes)];
 }
 
-/** Instances par dalles de 220 m, chacune visible entre deux distances. */
-class Semis {
-  constructor(groupe) { this.g = groupe; this.d = []; }
+/** Instances par dalles, chacune visible entre deux distances. */
+export class Semis {
+  constructor(groupe, cote = 220) { this.g = groupe; this.c = cote; this.d = []; }
   semer(parts, liste, de, a, ombre = true) {
     const t = new Map();
-    for (const i of liste) { const k = Math.floor(i[0] / 220) + ',' + Math.floor(i[2] / 220); (t.get(k) ?? t.set(k, []).get(k)).push(i); }
+    for (const i of liste) { const k = Math.floor(i[0] / this.c) + ',' + Math.floor(i[2] / this.c); (t.get(k) ?? t.set(k, []).get(k)).push(i); }
     for (const l of t.values()) for (const [geo, mat] of parts) {
       const o = new THREE.InstancedMesh(geo, mat, l.length);
       l.forEach((i, n) => { o.setMatrixAt(n, i[3]); if (i[4]) o.setColorAt(n, i[4]); });

@@ -3,7 +3,7 @@
 Contrairement à 03_carte.py, ce qui suit est PLAUSIBLE, pas mesuré, et la carte le dit :
 - largeur des chaussées : déduite de l'écart entre façades, plafonnée selon la classe OSM ;
 - trottoirs : bande entre chaussée et façades ;
-- marquages : pointillés et passages piétons aux carrefours des grandes rues ;
+- marquages : pointillés des grandes rues à double sens, imaginés. Les passages piétons, eux, sont ceux d'OSM ;
 - arbres : un par pixel Sentinel-2 assez vert (NDVI > 0,3), donc placés à 10 m près.
 
 rues.png : distances signées, 1,5 m par pixel. Rouge : bord de chaussée ; vert : bord du sol revêtu.
@@ -46,10 +46,11 @@ index = shapely.STRtree(bat.geometry.values)
 # --- Tronçons coupés aux carrefours, largeur déduite ---------------------------
 seg = lire("segment")
 seg = seg[(seg.subtype == "road") & seg.intersects(terre)]
-troncons, degre = [], {}
-for ligne, classe, liens, drap in zip(seg.geometry, seg["class"].fillna("unknown"), seg.connectors, seg.road_flags):
+troncons = []
+for ligne, classe, liens, drap, regles in zip(seg.geometry, seg["class"].fillna("unknown"), seg.connectors, seg.road_flags, seg.access_restrictions):
     if any("is_tunnel" in v["values"] for v in (drap if drap is not None else [])):
         continue
+    unique = any(a["access_type"] == "denied" and (a["when"] or {}).get("heading") for a in (regles if regles is not None else []))
     cs = sorted(liens, key=lambda c: c["at"])
     for a, b in zip(cs, cs[1:]):
         g = substring(ligne, a["at"], b["at"], normalized=True)
@@ -61,9 +62,7 @@ for ligne, classe, liens, drap in zip(seg.geometry, seg["class"].fillna("unknown
             pts = [g.interpolate(d) for d in np.arange(0, g.length, 6)]
             _, dist = index.query_nearest(pts, return_distance=True, all_matches=False)
             w = float(np.clip(1.24 * np.percentile(dist, 35), 3.2, LARGEUR_MAX.get(classe, 5)))
-            for c in (a, b):
-                degre[c["connector_id"]] = degre.get(c["connector_id"], 0) + (classe != "service")
-        troncons.append((g, classe, w, a["connector_id"], b["connector_id"]))
+        troncons.append((g, classe, w, unique))
 auto = [t for t in troncons if t[1] not in PIETON]
 
 # --- Surfaces, en raster -------------------------------------------------------
@@ -104,22 +103,34 @@ def marque(x, y, dx, dy, longueur, largeur):
                     round(longueur * 10), round(largeur * 100)])
 
 
-for g, c, w, a, b in auto:
+for g, c, w, unique in auto:
     if c not in GRANDES:
         continue
-    if w >= 6.5:
+    if w >= 6.5 and not unique:
         for d in np.arange(9, g.length - 11, 6):
             p, q = g.interpolate(d), g.interpolate(d + 2.4)
             n = np.hypot(q.x - p.x, q.y - p.y) or 1
             marque(p.x, p.y, (q.x - p.x) / n, (q.y - p.y) / n, 2.4, .13)
-    if g.length > 24:
-        for noeud, d, s in ((a, 7, 1), (b, g.length - 7, -1)):
-            if degre.get(noeud, 0) > 2:
-                p, q = g.interpolate(d), g.interpolate(d + s * 2.6)
-                n = np.hypot(q.x - p.x, q.y - p.y) or 1
-                dx, dy = (q.x - p.x) / n, (q.y - p.y) / n
-                for o in np.arange(-w / 2 + .6, w / 2 - .3, 1):
-                    marque(p.x - dy * o, p.y + dx * o, dx, dy, 2.6, .48)
+
+# Passages piétons relevés dans OSM, à leur vraie place, quand un marquage y est indiqué.
+infra = pq.read_table(BRUT / "ville_infrastructure.parquet", filters=[("class", "=", "crossing")]).to_pylist()
+arbre_auto = shapely.STRtree([t[0] for t in auto])
+for r in infra:
+    e = dict(r["source_tags"] or [])
+    if e.get("crossing:markings", "") in ("", "no") and e.get("crossing") not in ("marked", "uncontrolled"):
+        continue
+    pt = gpd.GeoSeries([shapely.from_wkb(r["geometry"])], crs=4326).to_crs(UTM).iloc[0]
+    if not terre.contains(pt):
+        continue
+    g, _, w, *_ = auto[arbre_auto.nearest(pt)]
+    if g.distance(pt) > 1:
+        continue
+    d = g.project(pt)
+    p, q = g.interpolate(max(0, d - 2)), g.interpolate(min(g.length, d + 2))
+    n = np.hypot(q.x - p.x, q.y - p.y) or 1
+    dx, dy = (q.x - p.x) / n, (q.y - p.y) / n
+    for o in np.arange(-w / 2 + .6, w / 2 - .3, 1):
+        marque(pt.x - dy * o - dx * 1.3, pt.y + dx * o - dy * 1.3, dx, dy, 2.6, .48)
 
 # --- Végétation ----------------------------------------------------------------
 with rasterio.open(BRUT / "sentinel2.tif") as f:

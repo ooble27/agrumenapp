@@ -20,8 +20,24 @@
   <input id="q" type="search" list="liste" autocomplete="off" aria-label="Chercher une rue, un lieu, un quartier" placeholder="Rue, lieu, quartier">
   <datalist id="liste"></datalist>
   <button>Aller</button>
+  <button type="button" id="ouvrir-trajet">Itinéraire</button>
   <p id="reponse" role="status"></p>
 </form>
+
+<section id="trajet" hidden aria-label="Itinéraire">
+  <button class="fermer" aria-label="Fermer">×</button>
+  <h2>Itinéraire</h2>
+  <div id="t-champs">
+    <label>Départ <input id="t-de" list="liste" autocomplete="off" placeholder="Lieu, rue ou point sur la carte"></label>
+    <label>Arrivée <input id="t-a" list="liste" autocomplete="off" placeholder="Lieu, rue ou point sur la carte"></label>
+  </div>
+  <div class="rangee"><button id="t-moi" type="button">Ma position</button><button id="t-inverser" type="button">Inverser</button>
+    <fieldset><legend class="cache">Mode</legend><label><input type="radio" name="t-mode" id="t-voiture" checked> Voiture</label><label><input type="radio" name="t-mode" id="t-pied"> À pied</label></fieldset></div>
+  <p id="t-etat" role="status"></p>
+  <div id="t-actions" class="rangee" hidden><button id="t-gps" type="button" class="action">Démarrer</button><button id="t-apercu" type="button">Voir le trajet</button></div>
+  <ol id="t-liste"></ol>
+</section>
+<section id="guide" hidden aria-label="Guidage"><p id="g-mode"></p><strong id="g-dans"></strong><p id="g-geste" role="status"></p><p id="g-reste"></p><button id="g-stop" type="button">Arrêter</button></section>
 
 <div id="vue">
   <button id="nord" aria-label="Remettre le nord en haut"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 1l5 10H6z" fill="#c8402f"/><path d="M11 21l5-10H6z" fill="#8b949c"/></svg></button>
@@ -35,6 +51,7 @@
   <fieldset><legend class="cache">Affichage</legend><label><input type="radio" name="mode" id="m-reel" checked> Réaliste</label><label><input type="radio" name="mode" id="m-donnees"> Données seules</label></fieldset>
   <label id="soleil"><span>Soleil <output id="heure"></output></span><input id="h" type="range" min="7.5" max="18.5" step="0.25" value="16"></label>
   <label><input type="checkbox" id="c-rues" checked> Rues</label>
+  <label><input type="checkbox" id="c-trans" checked> Arrêts et sens uniques</label>
   <label><input type="checkbox" id="c-noms" checked> Noms</label>
   <label><input type="checkbox" id="c-bati" checked> Bâtiments</label>
   <button id="infos" type="button">Sources</button>
@@ -48,19 +65,21 @@
   <h2>D’où vient ce que vous voyez</h2>
   <p>« Données seules » ne montre que des données : ce qui manque reste vide ou neutre. « Réaliste » les habille avec du plausible.</p>
   <h3>Imaginé dans le mode Réaliste</h3>
-  <p>Les façades, fenêtres, balcons et couleurs de murs. La largeur des rues et des trottoirs, déduite de l’écart entre bâtiments. Les marquages au sol. La forme des arbres, placés à 10 m près là où le satellite voit du vert. Un rez-de-chaussée là où la hauteur est inconnue. Aucune enseigne n’est inventée.</p>
+  <p>Les façades, fenêtres, balcons et couleurs de murs. La largeur des rues et des trottoirs, déduite de l’écart entre bâtiments. Les pointillés au sol. La forme des arbres, placés à 10 m près là où le satellite voit du vert. Un rez-de-chaussée là où la hauteur est inconnue. La forme des lampadaires, feux et clôtures, dont la place est réelle. Aucune enseigne n’est inventée.</p>
   <h3>Données</h3>
   <dl>
     <dt>Sol et mer</dt><dd>Image Sentinel-2 du 19 décembre 2026. Un pixel couvre 10 m.</dd>
     <dt>Bâtiments</dt><dd>Contours OpenStreetMap, Google et Microsoft. La couleur d’un toit vient de l’image satellite et se mélange à ses abords.</dd>
     <dt>Hauteurs</dt><dd>Estimations de Google par satellite, 2023. Un bâtiment de hauteur inconnue est posé à plat sur le sol.</dd>
-    <dt>Rues</dt><dd>Tracés et noms OpenStreetMap. L’épaisseur du trait est un choix de dessin.</dd>
+    <dt>Rues</dt><dd>Tracés et noms OpenStreetMap. L’épaisseur du trait est un choix de dessin. Les flèches de sens unique sont un symbole de la carte, pas un marquage au sol.</dd>
+    <dt>Itinéraires</dt><dd>Calculés sur votre appareil avec les sens uniques, accès et interdictions de tourner présents dans OpenStreetMap. Le trafic, les travaux et les règles non relevées sont inconnus : la signalisation sur place prime toujours. Votre position n’est jamais envoyée.</dd>
+    <dt>Arrêts, feux, passages piétons</dt><dd>Relevés par les contributeurs d’OpenStreetMap, incomplets selon les quartiers. Les lignes et horaires de bus ne sont pas encore disponibles.</dd>
     <dt>Relief</dt><dd>Estimé d’après Copernicus (30 m), en retirant la hauteur du bâti.</dd>
     <dt>Lumière</dt><dd>Simulée. Le soleil est à sa vraie position. L’ombre des rues est calculée d’après les bâtiments. Les vagues et les reflets de la mer sont un effet de rendu.</dd>
     <dt>Limite</dt><dd>Les volumes couvrent le Plateau, la Médina, Fass et une partie du port. Au-delà, seuls l’image et le relief sont affichés.</dd>
   </dl>
   <p><a href="donnees.html">Voir les données manquantes sur le Plateau</a></p>
-  <p>© contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Overture Maps, Google Open Buildings, Microsoft. Contient des données Copernicus Sentinel modifiées 2026 et le modèle Copernicus DEM © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni par l’Union européenne et l’ESA. Matières photographiées : <a href="https://polyhaven.com">Poly Haven</a> (CC0).</p>
+  <p>© contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Overture Maps, Google Open Buildings, Microsoft, Meta (lieux). Contient des données Copernicus Sentinel modifiées 2026 et le modèle Copernicus DEM © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni par l’Union européenne et l’ESA. Matières photographiées : <a href="https://polyhaven.com">Poly Haven</a> (CC0).</p>
 </section>
 <p id="attente" role="status">Chargement de la carte…</p>
 <script type="module" src="carte.js"></script>

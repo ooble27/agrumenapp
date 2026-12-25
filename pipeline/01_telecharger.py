@@ -1,6 +1,6 @@
 """Télécharge les données ouvertes brutes couvrant le Plateau.
 
-Usage : python 01_telecharger.py [overture] [google] [relief] [hauteurs] [satellite] [quartiers]   (tout par défaut)
+Usage : python 01_telecharger.py [overture] [google] [relief] [hauteurs] [satellite] [quartiers] [ville]   (tout par défaut)
 """
 import csv
 import gzip
@@ -59,6 +59,20 @@ def quartiers():
         filter=(b("xmin") < e) & (b("xmax") > o) & (b("ymin") < n) & (b("ymax") > s))
     pq.write_table(table, BRUT / "overture_division.parquet")
     print(f"quartiers : {table.num_rows}", flush=True)
+
+
+def ville():
+    """Réseau routier, équipements de rue et lieux sur toute la presqu'île (pour 06_reseau.py)."""
+    proxy = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY")
+    s3 = pafs.S3FileSystem(anonymous=True, region="us-west-2", proxy_options=proxy)
+    o, s, e, n = Transformer.from_crs(UTM, 4326, always_xy=True).transform_bounds(*LARGE)
+    b = lambda c: ds.field("bbox", c)
+    for theme, type_ in [("transportation", "segment"), ("base", "infrastructure"), ("places", "place")]:
+        base = f"overturemaps-us-west-2/release/{OVERTURE}/theme={theme}/type={type_}/"
+        table = ds.dataset(base, filesystem=s3, format="parquet").to_table(
+            filter=(b("xmin") < e) & (b("xmax") > o) & (b("ymin") < n) & (b("ymax") > s))
+        pq.write_table(table, BRUT / f"ville_{type_}.parquet")
+        print(f"ville {type_} : {table.num_rows}", flush=True)
 
 
 def google():
@@ -155,6 +169,6 @@ def satellite():
 if __name__ == "__main__":
     BRUT.mkdir(parents=True, exist_ok=True)
     etapes = {"overture": overture, "google": google, "relief": relief,
-              "hauteurs": hauteurs, "satellite": satellite, "quartiers": quartiers}
+              "hauteurs": hauteurs, "satellite": satellite, "quartiers": quartiers, "ville": ville}
     for nom in sys.argv[1:] or etapes:
         etapes[nom]()
