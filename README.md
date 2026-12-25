@@ -20,7 +20,7 @@ pip install -r pipeline/requirements.txt
 python pipeline/01_telecharger.py      # environ 300 Mo dans data/brut
 python pipeline/02_preparer.py         # plateau.json et docs/couverture.json
 python pipeline/02_preparer.py --tout  # tables de toute l'emprise
-python pipeline/03_carte.py            # ville.json, satellite.jpg, relief.bin
+python pipeline/03_carte.py            # ville.json, satellite.jpg, relief.json
 ```
 
 ## Documents

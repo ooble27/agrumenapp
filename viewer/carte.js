@@ -21,7 +21,7 @@ controles.listenToKeyEvents(renderer.domElement);
 const lire = async (f) => { const r = await fetch('data/' + f); if (!r.ok) throw new Error(f); return r; };
 const [D, relief, image] = await Promise.all([
   lire('ville.json').then((r) => r.json()),
-  lire('relief.bin').then((r) => r.arrayBuffer()).then((b) => new Int16Array(b)),
+  lire('relief.json').then((r) => r.json()).then((z) => new Int16Array(z)),
   new THREE.TextureLoader().loadAsync('data/satellite.jpg'),
 ]).catch((e) => { $('attente').textContent = 'La carte n’a pas pu être chargée. Rechargez la page.'; throw e; });
 const [IX, IY, IL, IH] = D.image, [NC, NL, PAS] = D.relief;

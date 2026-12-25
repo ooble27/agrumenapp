@@ -1,4 +1,4 @@
-"""Construit les données de la carte 3D : viewer/data/{ville.json, satellite.jpg, relief.bin}.
+"""Construit les données de la carte 3D : viewer/data/{ville.json, satellite.jpg, relief.json}.
 
 Rien n'est inventé. Chaque élément vient d'une source, et ce qui manque est marqué manquant :
 - contours des bâtiments : Overture (OSM, Google, Microsoft) ;
@@ -93,7 +93,7 @@ sol = np.maximum(ndimage.gaussian_filter(sol, 1.6), 1)
 sol = np.where(sec, sol * np.clip(ndimage.distance_transform_edt(sec) / 3, .3, 1), 0)
 k = PAS // 20
 sol = sol[:n // k * k, :m // k * k].reshape(n // k, k, m // k, k).mean((1, 3))
-np.round(sol * 10).astype("<i2").tofile(PUBLIC / "relief.bin")
+(PUBLIC / "relief.json").write_text(json.dumps(np.round(sol * 10).astype(int).ravel().tolist(), separators=(",", ":")))
 
 # --- Bâtiments ---------------------------------------------------------------
 # [anneaux, hauteur en dm ou null, source de la hauteur, nom, usage, couleur du toit]
