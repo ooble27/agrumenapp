@@ -208,6 +208,55 @@ function gouvernement(p) {
   drapeau(p, x, 15.6, z - 1, 6);
 }
 
+// ---------------------------------------------------------------- Musée des Civilisations noires
+/** Anneau vertical, angles en degrés comptés depuis l'axe de façade vers la droite. */
+function anneau(p, r0, r1, y, h, a0, a1, mat, c) {
+  const q = (a) => (a - 90) * Math.PI / 180, s = new THREE.Shape(); if (a1 - a0 >= 360) { s.absarc(0, 0, r1, 0, Math.PI * 2, false); if (r0) s.holes.push(new THREE.Path().absarc(0, 0, r0, 0, Math.PI * 2, true)); } else { s.absarc(0, 0, r1, q(a0), q(a1), false); s.absarc(0, 0, r0, q(a1), q(a0), true); }
+  return p.poser(new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 72 }).rotateX(-Math.PI / 2).translate(0, y, 0), mat, c);
+}
+function civilisations(p) {
+  const b = '#d3bfa6', o = '#b09a82', br = '#7d4f3b', v = '#2a3338', A = 37;
+  const face = (r, a, f) => p.dans(0, 0, 0, a, () => f(r));
+  // Anneau de pierre strié ; il se referme en bas sauf devant l'entrée
+  const bandes = (y0, y1, a0, a1, n, r = 42.6) => { const h = (y1 - y0) / n; for (let i = 0; i < n; i++) { anneau(p, r - 1.2, r, y0 + i * h, h - .13, a0, a1, 'enduit', b); anneau(p, r - 1.3, r - .22, y0 + (i + 1) * h - .13, .13, a0, a1, 'lisse', o); } };
+  bandes(12, 19, 0, 360, 8, 42.8); bandes(3.4, 12, A, 360 - A, 10, 42.4);
+  anneau(p, 40.4, 41.2, 0, 3.4, A + 2, 358 - A, 'verre', '#46555a'); anneau(p, 40, 42, 0, .7, A, 360 - A, 'pierre', b); for (let a = A + 3; a < 358 - A; a += 3) face(0, a, () => p.boite(0, .7, 41.2, .12, 2.7, .12, 'lisse', br));
+  for (const s of [-1, 1]) face(0, s * A, () => p.boite(s * .5, 0, 36.4, 1, 12.2, 12, 'enduit', b));
+  anneau(p, 0, 42, 18.4, .5, 0, 360, 'enduit', '#c9c2b4'); anneau(p, 29, 42, 11.9, .25, -A, A, 'lisse', '#8a5c45');
+  for (let a = -A + 1; a < A; a += 1.1) face(0, a, () => p.boite(0, 11.75, 35.5, .1, .16, 12, 'lisse', '#6b4332'));
+  // Mur-rideau de l'entrée, brise-soleil bronze légèrement inclinés
+  anneau(p, 30.6, 31, 1.6, 10.4, -A - 4, A + 4, 'verre', v); for (let a = -A - 2; a <= A + 2; a += 2.4) face(0, a, () => p.boite(0, 1.6, 31.3, .16, 10.3, .8, 'lisse', br)); for (const y of [4.6, 8]) anneau(p, 31, 31.25, y, .18, -A - 4, A + 4, 'lisse', br);
+  for (let i = 0; i < 6; i++) { const a = -A + 4.6 + i * (2 * A - 9.2) / 5; face(0, a, () => { for (let k = 0; k < 9; k++) p.cyl(0, 1.6 + k * 1.02, 39.7, .8, .96, 'pierre', b, .8, 24); p.cyl(0, 1.6, 39.7, .72, 9.2, 'lisse', o, .72, 20); p.cyl(0, 10.78, 39.7, .86, 1.2, 'lisse', '#9a7357', 1.1, 20); }); }
+  anneau(p, 0, 41.6, 0, 1.6, 0, 360, 'pierre', '#cdbfa8'); for (let i = 0; i < 9; i++) anneau(p, 40, 41.6 + (9 - i) * .36, i * .177, .177, -A + 3, A - 3, 'pierre', '#cdbfa8');
+  // Lanterne vitrée au-dessus du hall
+  p.dans(0, 0, -2, 0, () => { p.cyl(0, 18.4, 0, 28.6, 5.2, 'verre', '#8fa0a3', 29.4, 96); for (let a = 0; a < 360; a += 3) face(0, a, () => p.boite(0, 18.6, 29.2, .22, 5.2, .5, 'lisse', br)); p.cyl(0, 23.6, 0, 30, .5, 'lisse', br, 30, 96); p.cyl(0, 24.1, 0, 29.6, .15, 'enduit', '#cfc9bd', 29.6, 96); });
+  // Enseigne réelle, lettre par lettre sur la courbe
+  [...'MUSEE DES CIVILISATIONS NOIRES'].forEach((t, i) => { if (t !== ' ') face(0, 41 + i * 2.05, () => p.texte(t, 0, 15.7, 42.95, 1.25, 1.7, '#a8362c', null, '700 PXpx Arial, sans-serif')); });
+  for (const x of [-8, 0, 8]) { p.boite(x, 0, 56, 2.2, 1.5, 1.8, 'pierre', b); p.cyl(x, 1.5, 56, .09, 16, 'lisse', '#d9d9d4', .05, 8); }
+}
+
+// ---------------------------------------------------------------- Obélisque
+function obelisque(p) {
+  const b = '#d8c49b', t = (a, c, y0, y1, m) => { const s = Math.SQRT1_2; p.poser(new THREE.CylinderGeometry(c / 2 / s, a / 2 / s, y1 - y0, 4, 1).rotateY(Math.PI / 4).translate(0, (y0 + y1) / 2, 0).toNonIndexed(), 'enduit', m); };
+  p.boite(0, 0, 0, 13, .35, 13, 'pierre', '#cbbd9d'); p.boite(0, .35, 0, 10, .35, 10, 'pierre', '#d3c6a8'); t(4.9, 4.7, .7, 2.4, b); t(5, 7, 2.4, 5.6, '#4a4034'); t(4, 2.05, 5.6, 32, b); t(2.05, .1, 32, 33.4, b); p.cyl(0, 33.3, 0, .12, .7, 'lisse', '#6b5b3f');
+  for (const a of [0, 90, 180, 270]) p.dans(0, 0, 0, a, () => { [...'MCMLX'].forEach((c, i) => { const y = 14.6 - i * 1.7; p.dans(0, y, 2.02 - (y - 5.6) / 26.4 * .975, 0, () => p.texte(c, 0, 0, 0, .95, .95, '#9c2f25', null, '700 PXpx Arial, sans-serif')); });
+    p.dans(0, 2.5, 3.05, 0, () => { const g = p.panneaux.length; p.panneau(0, 0, 0, 4.8, 2.9, 60, (k, L, H) => { k.fillStyle = '#5a4527'; k.fillRect(0, 0, L, H); k.fillStyle = '#c89238'; k.beginPath(); k.ellipse(L * .46, H * .5, L * .2, H * .15, 0, 0, 7); k.fill(); k.beginPath(); k.arc(L * .27, H * .38, H * .18, 0, 7); k.fill(); for (const x of [.3, .37, .57, .64]) k.fillRect(x * L, H * .55, L * .035, H * .3); k.strokeStyle = '#c89238'; k.lineWidth = H * .04; k.beginPath(); k.arc(L * .7, H * .5, H * .16, Math.PI, 5.4); k.stroke(); k.fillStyle = '#d8b563'; k.fillRect(0, H * .86, L, H * .04); }); p.panneaux[g][0].applyMatrix4(p.m.clone().invert()).translate(0, 0, 0).rotateX(.3).applyMatrix4(p.m); }); });
+}
+
+// ---------------------------------------------------------------- Hôtel de Ville
+function mairie(p) {
+  const b = '#dcd0b8', c = '#ece5d6', ar = '#8b9093';
+  const v = { cadre: '#ece8dc', verre: '#33383a', nx: 2, ny: 2 };
+  const corps = (x, l, z, q) => { p.bloc(x, z, l, q, 0, 10.6, .45, 'pierre', b, { avant: (L) => L > 20 ? [...[-13.4, 13.4].flatMap((u) => [fen(u, 1.2, 1.5, 2.6), fen(u, 6, 1.5, 3)]), ...rang(5, -10.4, 10.4).flatMap((u) => [arc(u, .2, 2.4, 3.9), fen(u, 5.9, 2.2, 3.2)])] : rang(Math.max(1, Math.round(L / 4.2)), -L / 2, L / 2).flatMap((u) => [fen(u, 1.2, 1.4, 2.6), fen(u, 6, 1.4, 3)]), cote: (L) => rang(Math.max(1, Math.round(L / 3.8)), -L / 2, L / 2).flatMap((u) => [fen(u, 1.2, 1.4, 2.6), fen(u, 6, 1.4, 3)]) }, v);
+    p.boite(x, 4.75, z, l + .3, .35, q + .3, 'lisse', c); p.boite(x, 10, z, l + .3, .3, q + .3, 'lisse', c); p.boite(x, 10.6, z, l + 1.1, .4, q + 1.1, 'lisse', c); for (const [L, d, t] of [[l, q, 0], [l, q, 180], [q, l, 90], [q, l, -90]]) p.dans(x, 0, z, t, () => { for (const u of rang(Math.round(L / .55), -L / 2, L / 2)) p.boite(u, 10.32, d / 2 + .3, .22, .28, .5, 'lisse', c); });
+    // Comble à la Mansart et lucarnes
+    const w = l / 2, d = q / 2, P = [[-w, d], [w, d], [w, -d], [-w, -d]], g = [], bv = 1.6; for (let i = 0; i < 4; i++) { const [a, f] = [P[i], P[(i + 1) % 4]], k = (s) => [s[0] - Math.sign(s[0]) * bv, s[1] - Math.sign(s[1]) * bv], A = k(a), F = k(f); g.push(a[0], 11, a[1], f[0], 11, f[1], F[0], 14.9, F[1], a[0], 11, a[1], F[0], 14.9, F[1], A[0], 14.9, A[1]); }
+    const G = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(g, 3)); G.computeVertexNormals(); p.dans(x, 0, z, 0, () => p.poser(G, 'pave', ar)); p.dans(x, 14.9, z, 0, () => p.croupe(0, 0, 0, l - 3.2, q - 3.2, 1.3, Math.max(.2, l - q), 'pave', '#83898c')); p.boite(x, 14.8, z, l - 3, .16, q - 3, 'lisse', '#8d9193'); };
+  corps(0, 31.6, 11.2, 8); corps(0, 31.6, -11.2, 8); corps(.7, 25.4, 0, 14.6);
+  for (const t of [0, 180]) p.dans(0, 0, 0, t, () => { for (const u of [-13.4, -7.6, 0, 7.6, 13.4]) p.dans(u, 11.3, 14.1, 0, () => { p.boite(0, 0, 0, 1.3, 1.9, 1.5, 'lisse', c); p.boite(0, .35, .1, .75, 1.2, 1.5, 'lisse', '#2f3436'); p.decoupe([[-.85, 1.9], [.85, 1.9], [0, 2.5]], .8, 1.5, 'lisse', c); }); for (const u of [-13.4, 13.4]) p.decoupe([[u - 1.1, 9.35], [u + 1.1, 9.35], [u, 9.9]], 15.4, .3, 'lisse', c); });
+  p.miroir(() => { for (const z of [11.2, -11.2]) p.cyl(13.6, 16, z, .06, 2.2, 'lisse', '#6b6f70', .02, 6); });
+}
+
 /** at : point situé dans l'emprise remplacée. centre, cap : repère du modèle (x vers la droite de la façade). */
 export const MODELES = [
   { nom: 'Gare de Dakar', at: [[335.7, 1450]], centre: [335.7, 1457.3], cap: 27.1, couvre: [-24, 24, -13, 14], seuil: 14, faire: gare, photos: [['Seydina Aba Gueye (VOA)', 'domaine public'], ['Eolefr', 'CC BY-SA 3.0'], ['Ji-Elle', 'domaine public'], ['WILLAV-FR', 'CC BY-SA 4.0']] },
@@ -215,6 +264,9 @@ export const MODELES = [
   { nom: 'Cathédrale du Souvenir africain', at: [[-135.7, 331.5]], centre: [-135.7, 331.5], cap: 162.1, couvre: [-18, 18, -31, 36], seuil: 30, faire: cathedrale, photos: [['Photowalk', 'CC BY-SA 3.0'], ['Balou46', 'CC BY-SA 4.0']] },
   { nom: 'Grande Mosquée de Dakar', at: [[-648, 1745]], centre: [-648.1, 1752.9], cap: 285.5, couvre: [-57, 57, -50, 50], seuil: 40, faire: mosquee, photos: [['M.GADJ!', 'CC BY-SA 4.0']] },
   { nom: 'Building administratif', at: [[216, 83]], centre: [216.1, 82.9], cap: 70.3, couvre: [-66, 66, -13, 13], seuil: 14, faire: gouvernement, photos: [['HaguardDuNord', 'CC BY-SA 3.0']] },
+  { nom: 'Musée des Civilisations noires', at: [[153.8, 1663.5]], centre: [153.8, 1663.5], cap: 301, couvre: [-42, 42, -42, 42], seuil: 45, faire: civilisations, photos: [['4MAPS', 'CC BY 4.0'], ['PMO Barbados', 'domaine public']] },
+  { nom: 'Obélisque de Dakar', centre: [-1249.6, 3544.3], cap: 0, couvre: [-7, 7, -7, 7], faire: obelisque, etiquette: true, vue: 160, note: 'Monument modelé d’après photographie. Hauteur estimée d’après la photo et le satellite.', photos: [['Aboubacarkhoraa', 'CC BY-SA 4.0']] },
+  { nom: 'Hôtel de Ville de Dakar', at: [[499.6, 1086.1]], centre: [499.6, 1086.1], cap: 67.1, couvre: [-16, 16, -15, 15], faire: mairie, note: 'Bâtiment modelé d’après une carte postale ancienne : l’état actuel de la façade et du toit reste à vérifier.', photos: [['François-Edmond Fortier, vers 1910', 'domaine public']] },
 ];
 
 const dedans = (p, x, y) => { let k = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i].y > y) !== (p[j].y > y) && x < (p[j].x - p[i].x) * (y - p[i].y) / (p[j].y - p[i].y) + p[i].x) k = !k; return k; };
