@@ -11,6 +11,10 @@ BBOX = (-17.455, 14.645, -17.415, 14.700)
 # Version d'Overture Maps figée pour que le résultat soit reproductible.
 OVERTURE = "2026-12-16.0"
 
+# Scène Sentinel-2 sans nuage (couleurs réelles, 10 m) et emprise large, en mètres UTM 28N.
+SENTINEL = "sentinel-s2-l2a-cogs/28/P/BB/2026/12/S2A_28PBB_20261219_0_L2A"
+LARGE = (223000, 1614000, 249400, 1636400)  # toute la presqu'île
+
 # Projection métrique de Dakar.
 UTM = "EPSG:32628"
 

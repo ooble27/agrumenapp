@@ -3,8 +3,12 @@ viewer/data/plateau.json + docs/couverture.json.
 
 Règle : aucune valeur inventée. Une hauteur inconnue reste nulle ; du bâti
 détecté sans empreinte est exporté à part, dans « manquants ».
+
+Avec --tout : traite toute l'emprise (Plateau, Médina, Fass, port) et n'écrit que les
+tables intermédiaires utilisées par 03_ville.py.
 """
 import json
+import sys
 import warnings
 
 import geopandas as gpd
@@ -19,7 +23,7 @@ from rasterio.features import rasterize, shapes
 from scipy.ndimage import binary_opening
 from shapely.geometry import shape
 
-from config import (BRUT, COMMUNE, CONFIANCE_MIN, LARGEURS, ORIGINE, OVERTURE, PIETON,
+from config import (BBOX, BRUT, COMMUNE, CONFIANCE_MIN, LARGEURS, ORIGINE, OVERTURE, PIETON,
                     PRESENCE_MIN, PUBLIC, RACINE, UTM)
 
 warnings.filterwarnings("ignore", category=RuntimeWarning)
@@ -66,6 +70,9 @@ div = lire("division_area")
 commune = div[div.names.map(nom) == COMMUNE].geometry.iloc[0]
 land = lire("land")
 terre_totale = land[land.subtype == "land"].union_all()
+TOUT = "--tout" in sys.argv
+if TOUT:
+    commune = gpd.GeoSeries([shapely.box(*BBOX)], crs=4326).to_crs(UTM).iloc[0]
 terre = commune.intersection(terre_totale)
 
 with rasterio.open(BRUT / "hauteurs_2023.tif") as s:
@@ -141,6 +148,12 @@ couvert = masque(bat.geometry)
 trous = binary_opening(detecte & ~couvert, np.ones((9, 9)))  # retire les liserés de moins de 4,5 m
 manquants = [shape(g).simplify(0.7) for g, v in shapes(trous.astype("uint8"), mask=trous, transform=T)]
 manquants = [m for m in manquants if m.area >= 40]
+
+# Tables intermédiaires pour 03_ville.py
+bat.to_parquet(BRUT / ("batiments_tout.parquet" if TOUT else "batiments.parquet"))
+gpd.GeoDataFrame({"h": [hauteur(m) for m in manquants]}, geometry=manquants, crs=UTM).to_parquet(BRUT / ("manquants_tout.parquet" if TOUT else "manquants.parquet"))
+if TOUT:
+    sys.exit(print(f"{len(bat)} bâtiments, {len(manquants)} volumes sans empreinte"))
 
 # --- Routes ----------------------------------------------------------------
 
@@ -225,9 +238,6 @@ rapport = {
 }
 (RACINE / "docs").mkdir(exist_ok=True)
 (RACINE / "docs" / "couverture.json").write_text(json.dumps(rapport, ensure_ascii=False, indent=2) + "\n")
-# Tables intermédiaires pour 03_ville.py
-bat.to_parquet(BRUT / "batiments.parquet")
-gpd.GeoDataFrame({"h": [hauteur(m) for m in manquants]}, geometry=manquants, crs=UTM).to_parquet(BRUT / "manquants.parquet")
 print(json.dumps(rapport, ensure_ascii=False, indent=1))
 
 # --- Export navigateur ------------------------------------------------------

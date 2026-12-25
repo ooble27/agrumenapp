@@ -1,12 +1,13 @@
 """Télécharge les données ouvertes brutes couvrant le Plateau.
 
-Usage : python 01_telecharger.py [overture] [google] [relief] [hauteurs]   (tout par défaut)
+Usage : python 01_telecharger.py [overture] [google] [relief] [hauteurs] [satellite] [quartiers]   (tout par défaut)
 """
 import csv
 import gzip
 import os
 import sys
 
+import numpy as np
 import pyarrow.dataset as ds
 import pyarrow.fs as pafs
 import pyarrow.parquet as pq
@@ -15,9 +16,10 @@ import requests
 import s2sphere
 from pyproj import Transformer
 from rasterio.merge import merge
+from rasterio.warp import Resampling, reproject
 from rasterio.windows import from_bounds
 
-from config import BBOX, BRUT, OVERTURE, UTM
+from config import BBOX, BRUT, LARGE, OVERTURE, SENTINEL, UTM
 
 O, S, E, N = BBOX
 csv.field_size_limit(10**9)
@@ -43,6 +45,20 @@ def overture():
         table = ds.dataset(base, filesystem=s3, format="parquet").to_table(filter=filtre)
         pq.write_table(table, BRUT / f"overture_{type_}.parquet")
         print(f"overture {type_} : {table.num_rows}", flush=True)
+    quartiers()
+
+
+def quartiers():
+    """Noms des quartiers et communes sur toute la presqu'île (points Overture)."""
+    proxy = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY")
+    s3 = pafs.S3FileSystem(anonymous=True, region="us-west-2", proxy_options=proxy)
+    o, s, e, n = Transformer.from_crs(UTM, 4326, always_xy=True).transform_bounds(*LARGE)
+    base = f"overturemaps-us-west-2/release/{OVERTURE}/theme=divisions/type=division/"
+    b = lambda c: ds.field("bbox", c)
+    table = ds.dataset(base, filesystem=s3, format="parquet").to_table(
+        filter=(b("xmin") < e) & (b("xmax") > o) & (b("ymin") < n) & (b("ymax") > s))
+    pq.write_table(table, BRUT / "overture_division.parquet")
+    print(f"quartiers : {table.num_rows}", flush=True)
 
 
 def google():
@@ -113,9 +129,32 @@ def hauteurs():
     print("hauteurs : ok", flush=True)
 
 
+def satellite():
+    """Sentinel-2 (bandes rouge, vert, bleu, proche infrarouge) et relief sur toute la presqu'île."""
+    racine = f"https://sentinel-cogs.s3.us-west-2.amazonaws.com/{SENTINEL}/"
+    bandes = []
+    for b in ("B04", "B03", "B02", "B08"):
+        with rasterio.open(f"/vsicurl/{racine}{b}.tif") as src:
+            fen = from_bounds(*LARGE, src.transform).round_offsets().round_lengths()
+            bandes.append(src.read(1, window=fen))
+            profil = src.profile | dict(driver="GTiff", count=4, width=fen.width, height=fen.height,
+                                        transform=src.window_transform(fen), compress="deflate")
+    with rasterio.open(BRUT / "sentinel2.tif", "w", **profil) as dst:
+        dst.write(np.stack(bandes))
+    nom = "Copernicus_DSM_COG_10_N14_00_W018_00_DEM"
+    grille = np.zeros((int((LARGE[3] - LARGE[1]) / 20), int((LARGE[2] - LARGE[0]) / 20)), "float32")
+    t = rasterio.transform.from_origin(LARGE[0], LARGE[3], 20, 20)
+    with rasterio.open(f"/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{nom}/{nom}.tif") as src:
+        reproject(rasterio.band(src, 1), grille, dst_transform=t, dst_crs=UTM, resampling=Resampling.bilinear)
+    with rasterio.open(BRUT / "relief_large.tif", "w", driver="GTiff", dtype="float32", count=1, crs=UTM,
+                       transform=t, width=grille.shape[1], height=grille.shape[0], compress="deflate") as dst:
+        dst.write(grille, 1)
+    print("satellite : ok", flush=True)
+
+
 if __name__ == "__main__":
     BRUT.mkdir(parents=True, exist_ok=True)
     etapes = {"overture": overture, "google": google, "relief": relief,
-              "hauteurs": hauteurs}
+              "hauteurs": hauteurs, "satellite": satellite, "quartiers": quartiers}
     for nom in sys.argv[1:] or etapes:
         etapes[nom]()

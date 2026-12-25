@@ -2,7 +2,7 @@
 
 Recréer Dakar en 3D à partir de données ouvertes, y circuler, puis simuler le trafic pour tester une décision avant de l'appliquer.
 
-État : **étape 1**, carte 3D du Plateau (rues et bâtiments en volumes).
+État : **carte 3D** du Plateau, de la Médina, de Fass et d'une partie du port, posée sur l'image satellite et le relief de toute la presqu'île. Elle n'affiche que des données : ce qui manque reste vide ou neutre.
 
 ## Voir la carte
 
@@ -10,15 +10,17 @@ Recréer Dakar en 3D à partir de données ouvertes, y circuler, puis simuler le
 cd viewer && python3 -m http.server 8000
 ```
 
-Puis ouvrir http://localhost:8000. Une connexion est nécessaire (Three.js est chargé depuis un CDN). Les données préparées sont versionnées dans `viewer/data/plateau.json`.
+Puis ouvrir http://localhost:8000. Une connexion est nécessaire (Three.js est chargé depuis un CDN). `donnees.html` montre ce qui manque sur le Plateau.
 
 ## Refaire les données
 
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r pipeline/requirements.txt
-python pipeline/01_telecharger.py   # environ 270 Mo dans data/brut
-python pipeline/02_preparer.py      # viewer/data/plateau.json et docs/couverture.json
+python pipeline/01_telecharger.py      # environ 300 Mo dans data/brut
+python pipeline/02_preparer.py         # plateau.json et docs/couverture.json
+python pipeline/02_preparer.py --tout  # tables de toute l'emprise
+python pipeline/03_carte.py            # ville.json, satellite.jpg, relief.bin
 ```
 
 ## Documents
@@ -29,4 +31,6 @@ python pipeline/02_preparer.py      # viewer/data/plateau.json et docs/couvertur
 
 ## Licences des données
 
-Routes et bâtiments : © contributeurs OpenStreetMap (ODbL), redistribués par Overture Maps, avec Google Open Buildings (CC BY 4.0 / ODbL) et Microsoft ML Buildings (ODbL). `plateau.json` en est une base dérivée, soumise à l'ODbL.
+Routes et bâtiments : © contributeurs OpenStreetMap (ODbL), redistribués par Overture Maps, avec Google Open Buildings (CC BY 4.0 / ODbL) et Microsoft ML Buildings (ODbL). `plateau.json` et `ville.json` en sont des bases dérivées, soumises à l'ODbL.
+
+Image : contient des données Copernicus Sentinel modifiées (2026). Relief : Copernicus DEM, © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni par l'Union européenne et l'ESA.

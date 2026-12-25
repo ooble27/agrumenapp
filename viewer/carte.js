@@ -1,332 +1,320 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/addons/controls/MapControls.js';
 
-// Repère : 1 unité = 1 m, x vers l'est, y vers le haut, z vers le sud.
+/* Repère : x = est, y = altitude, z = sud, en mètres. */
 const $ = (id) => document.getElementById(id);
-const petit = matchMedia('(max-width:640px)');
-const attente = $('attente');
+const pause = () => new Promise((f) => setTimeout(f));
+const LAT = 14.67, LON = -17.44;
+const tactile = matchMedia('(pointer:coarse)').matches;
 
-const HAUTEURS = [[6, '#f3ead8', 'moins de 6 m'], [12, '#ecd2a4', '6 à 12 m'], [25, '#e0a566', '12 à 25 m'],
-  [45, '#c4693f', '25 à 45 m'], [Infinity, '#873a2c', 'plus de 45 m']];
-const INCONNUE = '#8e9aa0';
-const SOURCES = { osm: ['#2f7f86', 'OpenStreetMap (contributeurs)'], google: ['#e8b04a', 'Google Open Buildings'],
-  microsoft: ['#8a78b5', 'Microsoft (détection)'], 'google+': ['#ef8f5b', 'Google, ajouté par contrôle 2.5D'] };
-const NOM_SOURCE = { osm: 'OpenStreetMap', google: 'Google Open Buildings', microsoft: 'Microsoft', 'google+': 'Google, ajout contrôlé' };
-const MANQUE = '#d9381e';
-const VUES = { 'Vue d’ensemble': [250, 300, 5200, 0.8], 'Place de l’Indépendance': null, 'Assemblée nationale': [-200, 60, 800, 0.95],
-  'Cap Manuel': [-250, -1500, 1300, 1.0] };
+const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, logarithmicDepthBuffer: false });
+renderer.setPixelRatio(Math.min(devicePixelRatio, tactile ? 1.75 : 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, 1, 5, 60000);
+const controles = new MapControls(camera, renderer.domElement);
+Object.assign(controles, { enableDamping: true, dampingFactor: .09, maxPolarAngle: 1.45, minDistance: 70, maxDistance: 19000, zoomToCursor: true, keyPanSpeed: 25 });
+controles.listenToKeyEvents(renderer.domElement);
 
-async function charger() {
-  const r = await fetch('data/plateau.json');
-  if (!r.ok) throw new Error('données introuvables (' + r.status + ')');
-  const lecteur = r.body.getReader(), morceaux = [];
-  let n = 0;
-  for (;;) {
-    const { done, value } = await lecteur.read();
-    if (done) break;
-    morceaux.push(value); n += value.length;
-    attente.textContent = 'Chargement du quartier… ' + (n / 1e6).toFixed(1).replace('.', ',') + ' Mo';
-  }
-  return JSON.parse(await new Blob(morceaux).text());
+// ---------------------------------------------------------------- données
+const lire = async (f) => { const r = await fetch('data/' + f); if (!r.ok) throw new Error(f); return r; };
+const [D, relief, image] = await Promise.all([
+  lire('ville.json').then((r) => r.json()),
+  lire('relief.bin').then((r) => r.arrayBuffer()).then((b) => new Int16Array(b)),
+  new THREE.TextureLoader().loadAsync('data/satellite.jpg'),
+]).catch((e) => { $('attente').textContent = 'La carte n’a pas pu être chargée. Rechargez la page.'; throw e; });
+const [IX, IY, IL, IH] = D.image, [NC, NL, PAS] = D.relief;
+const points = (a) => { const p = []; let x = 0, y = 0; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2((x += a[i]) / 10, (y += a[i + 1]) / 10)); return p; };
+
+/** Altitude du sol, interpolée sur les mêmes triangles que le maillage affiché. */
+function alt(x, y) {
+  const c = Math.min(NC - 1.001, Math.max(0, (x - IX) / PAS - .5)), l = Math.min(NL - 1.001, Math.max(0, (IY - y) / PAS - .5));
+  const i = Math.floor(c), j = Math.floor(l), u = c - i, v = l - j, k = j * NC + i;
+  const a = relief[k], b = relief[k + 1], d = relief[k + NC], e = relief[k + NC + 1];
+  return (u + v <= 1 ? a + (b - a) * u + (d - a) * v : e + (d - e) * (1 - u) + (b - e) * (1 - v)) / 10;
 }
 
-const points = (a) => { const p = []; for (let i = 0; i < a.length; i += 2) p.push(new THREE.Vector2(a[i] / 10, a[i + 1] / 10)); return p; };
+// ---------------------------------------------------------------- lumière et ciel
+const soleil = new THREE.DirectionalLight(), ciel = new THREE.HemisphereLight();
+soleil.castShadow = true;
+soleil.shadow.mapSize.setScalar(tactile ? 2048 : 4096);
+soleil.shadow.radius = 2.5;
+scene.add(soleil, soleil.target, ciel);
+const uCiel = { zenith: { value: new THREE.Color() }, horizon: { value: new THREE.Color() } };
+const voute = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 24), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, depthTest: false, uniforms: uCiel,
+  vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position.z=0.;}',
+  fragmentShader: 'varying vec3 d;uniform vec3 zenith,horizon;void main(){gl_FragColor=vec4(mix(horizon,zenith,pow(clamp(normalize(d).y,0.,1.),.55)),1.);\n#include <colorspace_fragment>\n}',
+}));
+voute.renderOrder = -1; voute.frustumCulled = false;
+scene.add(voute);
+scene.fog = new THREE.Fog(0xffffff, 1, 2);
 
-/** Accumulateur de triangles à normales plates. */
-class Maillage {
-  pos = []; nor = [];
-  tri(a, b, c, n) { this.pos.push(...a, ...b, ...c); this.nor.push(...n, ...n, ...n); }
-  plan(anneaux, y) {
-    const contour = points(anneaux[0]), trous = anneaux.slice(1).map(points);
-    if (THREE.ShapeUtils.isClockWise(contour)) contour.reverse();
-    trous.forEach((t) => { if (!THREE.ShapeUtils.isClockWise(t)) t.reverse(); });
-    const tous = contour.concat(...trous);
-    for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, trous)) {
-      this.tri(...[i, j, k].map((m) => [tous[m].x, y, -tous[m].y]), [0, 1, 0]);
-    }
-    return [contour, ...trous];
-  }
-  volume(anneaux, h) {
-    for (const bord of this.plan(anneaux, h)) {
-      bord.forEach((a, i) => {
-        const b = bord[(i + 1) % bord.length], l = Math.hypot(b.x - a.x, b.y - a.y);
-        if (!l) return;
-        const n = [(b.y - a.y) / l, 0, (b.x - a.x) / l];
-        this.tri([a.x, 0, -a.y], [b.x, 0, -b.y], [b.x, h, -b.y], n);
-        this.tri([a.x, 0, -a.y], [b.x, h, -b.y], [a.x, h, -a.y], n);
-      });
-    }
-  }
-  ruban(ligne, largeur, y) {
-    const p = points(ligne), r = largeur / 2, haut = [0, 1, 0];
-    for (let i = 0; i < p.length; i++) {
-      for (let k = 0; k < 8; k++) { // disque : raccord arrondi entre segments
-        const u = k * Math.PI / 4, v = u + Math.PI / 4;
-        this.tri([p[i].x, y, -p[i].y], [p[i].x + r * Math.cos(u), y, -p[i].y - r * Math.sin(u)],
-          [p[i].x + r * Math.cos(v), y, -p[i].y - r * Math.sin(v)], haut);
-      }
-      if (!i) continue;
-      const a = p[i - 1], b = p[i], l = Math.hypot(b.x - a.x, b.y - a.y);
-      if (!l) continue;
-      const nx = -(b.y - a.y) / l * r, ny = (b.x - a.x) / l * r;
-      const A = [a.x + nx, y, -a.y - ny], B = [a.x - nx, y, -a.y + ny], C = [b.x - nx, y, -b.y + ny], D = [b.x + nx, y, -b.y - ny];
-      this.tri(A, B, C, haut); this.tri(A, C, D, haut);
-    }
-  }
-  geometrie() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
-    return g;
-  }
+/** Position réelle du soleil à Dakar (UTC+0) aujourd'hui, à l'heure donnée. */
+const versSoleil = new THREE.Vector3();
+function placerSoleil(h) {
+  const t = new Date(), jour = (Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - Date.UTC(t.getFullYear(), 0, 0)) / 864e5;
+  const r = Math.PI / 180, b = 2 * Math.PI * (jour - 81) / 365;
+  const decl = 23.45 * r * Math.sin(b), eq = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);
+  const H = (h + LON / 15 + eq / 60 - 12) * 15 * r, f = LAT * r;
+  const haut = Math.sin(f) * Math.sin(decl) + Math.cos(f) * Math.cos(decl) * Math.cos(H);
+  versSoleil.set(-Math.cos(decl) * Math.sin(H), haut, -(Math.cos(f) * Math.sin(decl) - Math.sin(f) * Math.cos(decl) * Math.cos(H))).normalize();
+  const bas = 1 - THREE.MathUtils.smoothstep(haut, .05, .5);
+  soleil.color.set('#fff6e8').lerp(new THREE.Color('#ffbd80'), bas * .85);
+  soleil.intensity = 2.5 / Math.max(.42, haut) * (1 - .25 * bas);
+  ciel.color.set('#dcebff').lerp(new THREE.Color('#c9cfe6'), bas); ciel.groundColor.set('#b7a58c');
+  ciel.intensity = 1.35 - .3 * bas;
+  uCiel.zenith.value.set('#4d86bb').lerp(new THREE.Color('#587aa6'), bas);
+  uCiel.horizon.value.set('#cfdfe9').lerp(new THREE.Color('#f0d3b4'), bas);
+  scene.fog.color.copy(uCiel.horizon.value);
+  $('heure').textContent = `${Math.floor(h)} h ${String(Math.round(h % 1 * 60)).padStart(2, '0')}`;
 }
 
-function demarrer(D) {
-  const rendu = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true });
-  rendu.setPixelRatio(Math.min(devicePixelRatio, 2));
-  rendu.shadowMap.enabled = true;
-  rendu.shadowMap.type = THREE.PCFSoftShadowMap;
-  rendu.shadowMap.autoUpdate = false;
-  rendu.shadowMap.needsUpdate = true;
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#b9dbe0');
-  scene.fog = new THREE.Fog('#b9dbe0', 5000, 13000);
-  const camera = new THREE.PerspectiveCamera(42, 1, 5, 20000);
-  const commandes = new MapControls(camera, rendu.domElement);
-  Object.assign(commandes, { maxPolarAngle: 1.45, minDistance: 60, maxDistance: 7000, enableDamping: true, dampingFactor: 0.12 });
-
-  scene.add(new THREE.HemisphereLight('#eaf6ff', '#cbb58d', 1.9));
-  const soleil = new THREE.DirectionalLight('#fff1d6', 2.4);
-  soleil.position.set(-1700, 2300, 1500);
-  soleil.castShadow = true;
-  soleil.shadow.mapSize.setScalar(petit.matches ? 2048 : 4096);
-  Object.assign(soleil.shadow.camera, { left: -2900, right: 2900, top: 2900, bottom: -2900, near: 100, far: 7000 });
-  soleil.shadow.normalBias = 1.5;
-  scene.add(soleil, soleil.target);
-
-  const mat = (color, plus) => new THREE.MeshLambertMaterial({ color, ...plus });
-  const ajouter = (m, materiau, ombre) => {
-    const o = new THREE.Mesh(m.geometrie(), materiau);
-    o.receiveShadow = true; o.castShadow = !!ombre; scene.add(o); return o;
-  };
-  const aplat = (liste, y) => { const m = new Maillage(); liste.forEach((a) => m.plan(a, y)); return m; };
-
-  const mer = new THREE.Mesh(new THREE.PlaneGeometry(60000, 60000).rotateX(-Math.PI / 2), mat('#4fa3b5'));
-  mer.position.y = -3; scene.add(mer);
-  ajouter(aplat(D.contexte, -1), mat('#cfc8b4'));
-  ajouter(aplat(D.commune, 0), mat('#e9dfc6'));
-  ajouter(aplat(D.verts, 0.2), mat('#a9bf86'));
-  const manquants = ajouter(aplat(D.manquants, 0.35), mat(MANQUE));
-
-  // Rues : du moins au plus important, chaque rang un peu plus haut.
-  const rangs = [['service', 'track', 'footway', 'path', 'steps', 'pedestrian', 'unknown'], ['residential', 'unclassified'],
-    ['tertiary', 'secondary'], ['primary', 'trunk', 'motorway']];
-  const teintes = ['#c3bdaf', '#8b8f8f', '#747a7c', '#565e62'];
-  const rues = new Map(); // nom -> lignes
-  rangs.forEach((classes, i) => {
-    const m = new Maillage();
-    for (const [ligne, classe, nom, , ouvrage, largeur] of D.routes) {
-      if (!classes.includes(classe)) continue;
-      if (nom) (rues.get(nom) ?? rues.set(nom, []).get(nom)).push([ligne, i, largeur]);
-      if (ouvrage !== 'tunnel') m.ruban(ligne, largeur, 0.5 + i * 0.15);
-    }
-    ajouter(m, mat(teintes[i]));
-  });
-
-  // Flèches de sens unique
-  const fleches = new Maillage();
-  for (const [ligne, , , sens, , largeur] of D.routes) {
-    if (!sens) continue;
-    const p = points(ligne); if (sens < 0) p.reverse();
-    let reste = 20;
-    for (let i = 1; i < p.length; i++) {
-      const d = p[i].clone().sub(p[i - 1]), l = d.length(); if (!l) continue; d.divideScalar(l);
-      let t = reste;
-      for (; t < l; t += 55) {
-        const c = p[i - 1].clone().addScaledVector(d, t), e = Math.max(largeur * 0.32, 1.6);
-        fleches.tri([c.x + d.x * 5, 1.2, -c.y - d.y * 5], [c.x - d.y * e, 1.2, -c.y - d.x * e], [c.x + d.y * e, 1.2, -c.y + d.x * e], [0, 1, 0]);
-      }
-      reste = t - l;
-    }
+// ---------------------------------------------------------------- sol
+image.colorSpace = THREE.SRGBColorSpace;
+image.anisotropy = renderer.capabilities.getMaxAnisotropy();
+{
+  const pos = new Float32Array(NC * NL * 3), uv = new Float32Array(NC * NL * 2), idx = new Uint32Array((NC - 1) * (NL - 1) * 6);
+  for (let j = 0, k = 0; j < NL; j++) for (let i = 0; i < NC; i++, k++) {
+    const x = (i + .5) * PAS, y = (j + .5) * PAS;
+    pos.set([IX + x, relief[k] / 10, -(IY - y)], k * 3); uv.set([x / IL, 1 - y / IH], k * 2);
   }
-  const sens = ajouter(fleches, new THREE.MeshBasicMaterial({ color: '#ffffff', side: THREE.DoubleSide }));
-  sens.visible = false;
-
-  // Bâtiments : un seul maillage ; debut[i] = premier triangle du bâtiment i.
-  const vol = new Maillage(), debut = [];
-  for (const [anneaux, h] of D.batiments) { debut.push(vol.pos.length / 9); vol.volume(anneaux, h === null ? 1 : h / 10); }
-  debut.push(vol.pos.length / 9);
-  const batiments = ajouter(vol, new THREE.MeshLambertMaterial({ vertexColors: true }), true);
-  const teinte = new Float32Array(vol.pos.length);
-  batiments.geometry.setAttribute('color', new THREE.BufferAttribute(teinte, 3));
-  const classeH = (h) => HAUTEURS.find((c) => h / 10 < c[0]);
-  let mode = 'hauteur', choisi = -1;
-  const peindre = (i) => {
-    const [, h, source] = D.batiments[i];
-    const c = new THREE.Color(i === choisi ? '#17303a' : mode === 'source' ? SOURCES[source][0] : h === null ? INCONNUE : classeH(h)[1]);
-    for (let k = debut[i] * 9; k < debut[i + 1] * 9; k += 3) { teinte[k] = c.r; teinte[k + 1] = c.g; teinte[k + 2] = c.b; }
+  for (let j = 0, q = 0; j < NL - 1; j++) for (let i = 0; i < NC - 1; i++) { const a = j * NC + i; for (const v of [a, a + NC, a + 1, a + 1, a + NC, a + NC + 1]) idx[q++] = v; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeVertexNormals();
+  const m = new THREE.MeshLambertMaterial({ map: image });
+  // Interpolation bicubique : l'image de 10 m reste douce de près, sans escalier.
+  m.onBeforeCompile = (s) => {
+    s.fragmentShader = `vec4 cub(float v){vec4 n=vec4(1.,2.,3.,4.)-v,s=n*n*n;float x=s.x,y=s.y-4.*s.x,z=s.z-4.*s.y+6.*s.x;return vec4(x,y,z,6.-x-y-z)/6.;}
+vec4 bicubique(sampler2D t,vec2 uv){vec2 T=vec2(textureSize(t,0)),p=uv*T-.5,f=fract(p);p-=f;vec4 a=cub(f.x),b=cub(f.y),c=p.xxyy+vec2(-.5,1.5).xyxy,s=vec4(a.xz+a.yw,b.xz+b.yw),o=(c+vec4(a.yw,b.yw)/s)/T.xxyy;float x=s.x/(s.x+s.y),y=s.z/(s.z+s.w);
+return mix(mix(textureLod(t,o.yw,0.),textureLod(t,o.xw,0.),x),mix(textureLod(t,o.yz,0.),textureLod(t,o.xz,0.),x),y);}
+` + s.fragmentShader.replace('#include <map_fragment>', `vec2 px=fwidth(vMapUv)*vec2(textureSize(map,0));
+diffuseColor*=mix(bicubique(map,vMapUv),texture2D(map,vMapUv),smoothstep(.4,1.,max(px.x,px.y)));`);
   };
-  const legende = () => {
-    const lignes = mode === 'source' ? Object.values(SOURCES) : [...HAUTEURS.map((c) => c.slice(1)), [INCONNUE, 'hauteur inconnue (posé à plat)']];
-    $('legende').replaceChildren(...[...lignes, [MANQUE, 'bâti détecté, empreinte manquante']].map(([c, t]) => {
-      const li = document.createElement('li'), i = document.createElement('i'); i.style.background = c; li.append(i, t); return li;
-    }));
-  };
-  const toutPeindre = () => { D.batiments.forEach((_, i) => peindre(i)); batiments.geometry.attributes.color.needsUpdate = true; legende(); dessiner(); };
+  const sol = new THREE.Mesh(g, m); sol.receiveShadow = true; scene.add(sol);
+}
 
-  // --- Étiquettes ---
-  const milieu = (a) => { const m = a.length >> 2; return [a[m * 2] / 10, a[m * 2 + 1] / 10]; };
-  const longueur = (a) => { let l = 0; for (let i = 2; i < a.length; i += 2) l += Math.hypot(a[i] - a[i - 2], a[i + 1] - a[i - 1]); return l / 10; };
-  const lieux = [];
-  for (const [nom, lignes] of rues) {
-    const [l, rang] = lignes.reduce((a, b) => (longueur(b[0]) > longueur(a[0]) ? b : a));
-    const total = lignes.reduce((s, x) => s + longueur(x[0]), 0), [x, y] = milieu(l);
-    lieux.push({ nom, rue: true, p: new THREE.Vector3(x, 2, -y), poids: rang * 1000 + total, portee: 900 + rang * 1700, longueur: total });
+// ---------------------------------------------------------------- bâtiments
+const bati = new THREE.Group(), blocs = new Map();
+scene.add(bati);
+const cote = 600, toit = new THREE.Color(), blanc = new THREE.Color('#f4f1ea');
+D.batiments.forEach((b, n) => {
+  const bords = b[0].map(points);
+  bords.forEach((p, i) => { if (THREE.ShapeUtils.isClockWise(p) === (i === 0)) p.reverse(); });
+  b.bords = bords;
+  let x = 0, y = 0, bas = 1e9; for (const p of bords[0]) { x += p.x; y += p.y; bas = Math.min(bas, alt(p.x, p.y)); }
+  b.x = x / bords[0].length; b.y = y / bords[0].length; b.bas = bas;
+  b.haut = (b[1] === null ? Math.max(...bords[0].map((p) => alt(p.x, p.y))) + .5 : bas + b[1] / 10);
+  const cle = Math.floor(b.x / cote) + ',' + Math.floor(b.y / cote);
+  (blocs.get(cle) ?? blocs.set(cle, []).get(cle)).push(n);
+});
+function volume(b, T, grossir = 0) {
+  const { bords, haut } = b, pied = b.bas - 2;
+  for (const p of bords) for (let i = 0; i < p.length; i++) {
+    const a = p[i], c = p[(i + 1) % p.length], l = Math.hypot(c.x - a.x, c.y - a.y); if (!l) continue;
+    const nx = (c.y - a.y) / l, ny = -(c.x - a.x) / l, h = haut + grossir, gx = nx * grossir, gy = ny * grossir;
+    T(a.x + gx, pied, a.y + gy, nx, 0, ny, 0); T(c.x + gx, pied, c.y + gy, nx, 0, ny, 0); T(c.x + gx, h, c.y + gy, nx, 0, ny, 1);
+    T(a.x + gx, pied, a.y + gy, nx, 0, ny, 0); T(c.x + gx, h, c.y + gy, nx, 0, ny, 1); T(a.x + gx, h, a.y + gy, nx, 0, ny, 1);
   }
-  D.batiments.forEach(([a, h, , nom], i) => {
-    if (!nom) return;
-    const p = points(a[0]), c = p.reduce((s, q) => s.add(q), new THREE.Vector2()).divideScalar(p.length);
-    lieux.push({ nom, i, p: new THREE.Vector3(c.x, (h ?? 10) / 10 + 4, -c.y), poids: 1500 + (h ?? 0), portee: 1100 });
-  });
-  for (const [nom, x, y] of D.places) lieux.push({ nom, p: new THREE.Vector3(x / 10, 3, -y / 10), poids: 2500, portee: 3000 });
-  lieux.sort((a, b) => b.poids - a.poids);
-  const etiquettes = Array.from({ length: petit.matches ? 14 : 34 }, () => { const s = document.createElement('span'); s.hidden = true; $('etiquettes').append(s); return s; });
-  const v = new THREE.Vector3();
-  function etiqueter() {
-    let n = 0;
-    if ($('k-noms').checked) {
-      const L = innerWidth, H = innerHeight, pris = [];
-      const cadre = $('panneau').getBoundingClientRect(); pris.push([cadre.left, cadre.top, cadre.right, cadre.bottom]);
-      for (const e of lieux) {
-        if (n === etiquettes.length) break;
-        if (camera.position.distanceTo(e.p) > e.portee * (petit.matches ? 1.7 : 1)) continue;
-        v.copy(e.p).project(camera);
-        if (v.z > 1 || Math.abs(v.x) > 0.96 || Math.abs(v.y) > 0.96) continue;
-        const x = (v.x + 1) * L / 2, y = (1 - v.y) * H / 2, w = e.nom.length * 3.7 + 6;
-        const b = [x - w, y - 11, x + w, y + 11];
-        if (pris.some((q) => b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1])) continue;
-        pris.push(b);
-        const s = etiquettes[n++];
-        s.textContent = e.nom; s.className = e.rue ? '' : 'lieu'; s.hidden = false;
-        s.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`;
+  const [c, ...t] = bords, tous = c.concat(...t);
+  for (const f of THREE.ShapeUtils.triangulateShape(c, t)) for (const k of f) T(tous[k].x, haut + grossir, tous[k].y, 0, 1, 0, 2);
+}
+const matBati = new THREE.MeshLambertMaterial({ vertexColors: true });
+let fait = 0;
+for (const liste of blocs.values()) {
+  const pos = [], nor = [], col = [], ids = [];
+  for (const n of liste) {
+    const b = D.batiments[n];
+    // Le pixel de 10 m mêle toit, ombre et rue : on garde la nuance, adoucie, et on resserre la clarté.
+    toit.set(b[5]); const l = toit.r * .3 + toit.g * .6 + toit.b * .1, vise = .3 + .75 * Math.min(.5, l) , f = vise / Math.max(.03, l), s = Math.min(1, .75 * Math.min(1, l / .16));
+    toit.setRGB(...[toit.r, toit.g, toit.b].map((v) => vise + (v * f - vise) * s));
+    const mur = blanc.clone().multiplyScalar(.72);
+    volume(b, (x, h, y, nx, nh, ny, z) => {
+      pos.push(x, h, -y); nor.push(nx * 127, nh * 127, -ny * 127); ids.push(n);
+      const c = z === 2 ? toit : mur, o = z === 0 ? .55 : 1; // pied de mur assombri : lumière bouchée par la rue
+      col.push(...[c.r, c.g, c.b].map((v) => Math.min(255, v * o * 255)));
+    });
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(nor), 3, true));
+  g.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(col), 3, true));
+  g.ids = new Uint32Array(ids);
+  const m = new THREE.Mesh(g, matBati); m.castShadow = m.receiveShadow = true; bati.add(m);
+  if (++fait % 12 === 0) await pause();
+}
+
+// ---------------------------------------------------------------- rues : tracés OSM drapés sur le relief
+const LARG = [2.2, 4, 5.5, 7, 9, 11];
+const matRues = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: .94, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const rues = new THREE.Group(); scene.add(rues);
+{
+  const pos = [], col = [], teintes = ['#bdb8ae', '#cbc7be', '#d6d2c8', '#dcd6c4', '#e4d9b4', '#e6d3a0'].map((c) => new THREE.Color(c));
+  const tri = (c, ...p) => { for (const [x, y] of p) { pos.push(x, alt(x, y) + .45, -y); col.push(c.r, c.g, c.b); } };
+  D.rues.sort((a, b) => a[1] - b[1]);
+  for (const r of D.rues) {
+    const brut = points(r[0]), p = [brut[0]], w = LARG[r[1]] / 2, c = teintes[r[1]];
+    for (let i = 1; i < brut.length; i++) { const n = Math.ceil(brut[i].distanceTo(brut[i - 1]) / 15); for (let k = 1; k <= n; k++) p.push(brut[i - 1].clone().lerp(brut[i], k / n)); }
+    r.p = p; r.l = p.reduce((s, v, i) => s + (i ? v.distanceTo(p[i - 1]) : 0), 0);
+    const bord = p.map((v, i) => {
+      const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], d = b.clone().sub(a).normalize();
+      const u = i && i < p.length - 1 ? v.clone().sub(a).normalize() : d, e = w / Math.max(.6, Math.abs(d.dot(u)));
+      return [[v.x - d.y * e, v.y + d.x * e], [v.x + d.y * e, v.y - d.x * e]];
+    });
+    for (let i = 1; i < p.length; i++) { const [a, b] = bord[i - 1], [e, f] = bord[i]; tri(c, a, b, f); tri(c, a, f, e); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, i) => i % 3 === 1 ? 1 : 0), 3));
+  const m = new THREE.Mesh(g, matRues); m.receiveShadow = true; rues.add(m);
+}
+
+// ---------------------------------------------------------------- arbres relevés dans OSM
+{
+  const g = new THREE.IcosahedronGeometry(2.6, 1); g.scale(1, .85, 1); g.translate(0, 4.2, 0);
+  const m = new THREE.InstancedMesh(g, new THREE.MeshLambertMaterial({ color: '#5c7a44' }), D.arbres.length), M = new THREE.Matrix4();
+  D.arbres.forEach(([x, y], i) => m.setMatrixAt(i, M.makeTranslation(x / 10, alt(x / 10, y / 10), -y / 10)));
+  m.castShadow = true; m.frustumCulled = false; scene.add(m);
+}
+
+// ---------------------------------------------------------------- noms
+const noms = [];
+const nommer = (texte, x, y, cls, prio, portee) => noms.push({ texte, v: new THREE.Vector3(x, alt(x, y) + (cls === 'l' ? 25 : 8), -y), cls, prio, portee });
+for (const [t, x, y, g] of D.quartiers) nommer(t, x / 10, y / 10, 'q' + g, g ? 100 : 80, g ? 30000 : 8000);
+for (const [t, x, y, a] of D.lieux) nommer(t, x / 10, y / 10, 'l', 40 + Math.min(30, a / 1000), a > 8000 ? 2600 : 900);
+const voies = new Map();
+for (const r of D.rues) if (r[2]) (voies.get(r[2]) ?? voies.set(r[2], []).get(r[2])).push(r);
+for (const [t, l] of voies) {
+  l.sort((a, b) => b.l - a.l);
+  for (const r of l.slice(0, 1 + Math.floor(l.length / 14))) { const m = r.p[r.p.length >> 1]; nommer(t, m.x, m.y, 'r', 10 + r[1] * 5, 450 + r[1] * 420); }
+}
+noms.sort((a, b) => b.prio - a.prio);
+const P = new THREE.Vector3(), rayon = new THREE.Raycaster();
+function ecrire() {
+  const L = innerWidth, H = innerHeight, pris = [], max = L < 700 ? 22 : 48, d0 = camera.position.distanceTo(controles.target);
+  for (const n of noms) {
+    const d = camera.position.distanceTo(n.v); let ok = $('c-noms').checked && d < n.portee && pris.length < max && !(n.cls[0] === 'q' && d0 < 500);
+    if (ok) {
+      P.copy(n.v).project(camera); const x = (P.x + 1) / 2 * L, y = (1 - P.y) / 2 * H, w = n.texte.length * (n.cls === 'q1' ? 4.8 : 3.8) + 8;
+      ok = P.z < 1 && x > w && x < L - w && y > 70 && y < H - 70 && !pris.some((q) => Math.abs(q[0] - x) < q[2] + w && Math.abs(q[1] - y) < 24 || q[3] === n.texte && Math.hypot(q[0] - x, q[1] - y) < 620);
+      if (ok) {
+        if (!n.e) { n.e = document.createElement('span'); n.e.className = n.cls; n.e.textContent = n.texte; $('noms').append(n.e); }
+        pris.push([x, y, w, n.texte]); n.e.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`;
       }
     }
-    for (; n < etiquettes.length; n++) etiquettes[n].hidden = true;
+    if (n.e) n.e.hidden = !ok;
   }
-
-  // --- Rendu à la demande ---
-  let prevu = false, vol3d = null;
-  function dessiner() { if (!prevu) { prevu = true; requestAnimationFrame(image); } }
-  function image(t) {
-    prevu = false;
-    if (vol3d) {
-      vol3d.t0 ??= t;
-      const k = Math.min((t - vol3d.t0) / vol3d.duree, 1), e = k * k * (3 - 2 * k);
-      commandes.target.lerpVectors(vol3d.c0, vol3d.c1, e);
-      camera.position.lerpVectors(vol3d.p0, vol3d.p1, e);
-      if (k === 1) vol3d = null;
-    }
-    const bouge = commandes.update();
-    const d = camera.position.distanceTo(commandes.target);
-    camera.near = Math.max(1, d * 0.02); camera.updateProjectionMatrix();
-    rendu.render(scene, camera);
-    etiqueter();
-    if (vol3d || bouge) dessiner();
-  }
-  commandes.addEventListener('change', dessiner);
-  commandes.addEventListener('start', () => { vol3d = null; });
-
-  function aller(x, nord, dist, pente = 0.9, immediat) {
-    const c1 = new THREE.Vector3(x, 0, -nord);
-    if (petit.matches) dist *= 1.35;
-    const p1 = c1.clone().add(new THREE.Vector3(0, Math.cos(pente) * dist, Math.sin(pente) * dist));
-    const duree = immediat || matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 1100;
-    vol3d = { c0: commandes.target.clone(), p0: camera.position.clone(), c1, p1, duree };
-    dessiner();
-  }
-
-  // --- Commandes ---
-  const place = lieux.find((l) => /place de l.ind[ée]pendance/i.test(l.nom));
-  if (place) VUES['Place de l’Indépendance'] = [place.p.x, -place.p.z, 750, 0.9]; else delete VUES['Place de l’Indépendance'];
-  for (const [nom, vue] of Object.entries(VUES)) {
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = nom; b.onclick = () => aller(...vue); $('vues').append(b);
-  }
-  let trace = null;
-  const surligner = (nom) => {
-    if (trace) { scene.remove(trace); trace.geometry.dispose(); trace = null; }
-    if (!nom) return;
-    const m = new Maillage(); rues.get(nom).forEach(([l, , w]) => m.ruban(l, w + 2, 1.1));
-    trace = ajouter(m, new THREE.MeshBasicMaterial({ color: '#ffd400' }));
-  };
-  const plat = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’']/g, ' ').toLowerCase().trim();
-  $('noms').append(...[...new Set(lieux.map((l) => l.nom))].sort((a, b) => a.localeCompare(b, 'fr')).map((n) => { const o = document.createElement('option'); o.value = n; return o; }));
-  $('recherche').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const q = plat($('q').value); if (!q) return;
-    const l = lieux.find((x) => plat(x.nom) === q) ?? lieux.find((x) => plat(x.nom).includes(q));
-    $('reponse').textContent = l ? l.nom + (l.rue ? ' : ' + Math.round(l.longueur) + ' m de voie dans la commune' : '') : 'Aucun nom correspondant dans les données du quartier.';
-    if (!l) return;
-    $('q').blur();
-    surligner(l.rue ? l.nom : null);
-    choisir(l.i ?? -1);
-    aller(l.p.x, -l.p.z, l.rue ? Math.min(Math.max(l.longueur * 1.1, 450), 1800) : 420);
-  });
-  document.querySelectorAll('[name=c]').forEach((r) => { r.onchange = () => { mode = r.value; toutPeindre(); }; });
-  $('k-noms').onchange = dessiner;
-  $('k-sens').onchange = (e) => { sens.visible = e.target.checked; dessiner(); };
-  $('k-manquants').onchange = (e) => { manquants.visible = e.target.checked; dessiner(); };
-  const replier = (ferme) => { $('contenu').hidden = ferme; $('replier').textContent = ferme ? 'Options' : 'Réduire'; $('replier').setAttribute('aria-expanded', !ferme); dessiner(); };
-  $('replier').onclick = () => replier(!$('contenu').hidden);
-  replier(petit.matches);
-
-  // --- Fiche d'un bâtiment ---
-  function choisir(i) {
-    const avant = choisi; choisi = i;
-    for (const k of [avant, i]) if (k >= 0) peindre(k);
-    batiments.geometry.attributes.color.needsUpdate = true;
-    $('fiche').hidden = i < 0; dessiner();
-    if (i < 0) return;
-    const [a, h, source, nom, etages] = D.batiments[i];
-    const aire = a.reduce((s, r, k) => s + (k ? -1 : 1) * Math.abs(THREE.ShapeUtils.area(points(r))), 0);
-    $('fiche').querySelector('h2').textContent = nom ?? 'Bâtiment sans nom';
-    const donnees = [['Hauteur estimée', h === null ? 'inconnue' : (h / 10).toFixed(1).replace('.', ',') + ' m'],
-      ['Étages (OSM)', etages ?? 'non renseigné'], ['Emprise au sol', Math.round(aire) + ' m²'], ['Source du contour', NOM_SOURCE[source]]];
-    $('fiche').querySelector('dl').replaceChildren(...donnees.flatMap(([t, d]) => { const x = document.createElement('dt'), y = document.createElement('dd'); x.textContent = t; y.textContent = d; return [x, y]; }));
-  }
-  $('fermer').onclick = () => choisir(-1);
-  let appui = null;
-  const toile = rendu.domElement, viseur = new THREE.Raycaster();
-  toile.addEventListener('pointerdown', (e) => { appui = [e.clientX, e.clientY]; });
-  toile.addEventListener('pointerup', (e) => {
-    if (!appui || Math.hypot(e.clientX - appui[0], e.clientY - appui[1]) > 6) return;
-    viseur.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
-    const t = viseur.intersectObject(batiments)[0];
-    if (!t) return choisir(-1);
-    let a = 0, b = debut.length - 1; // dernier début <= triangle touché
-    while (b - a > 1) { const m = (a + b) >> 1; if (debut[m] <= t.faceIndex) a = m; else b = m; }
-    choisir(a);
-  });
-
-  const R = D.rapport, fr = (n) => n.toLocaleString('fr-FR');
-  const chiffres = [['Rues', fr(R.routes.km_rues) + ' km'], ['Rues avec un nom', fr(R.routes.rues_nommees_pct) + ' %'],
-    ['Bâtiments', fr(R.batiments.total)], ['Hauteur connue', fr(R.hauteurs.connues_pct) + ' %'],
-    ['Bâti sans empreinte', fr(R.batiments.sans_empreinte_ha) + ' ha'], ['Vitesses limites connues', fr(R.routes.rues_vitesse_connue_pct) + ' %']];
-  $('chiffres').append(...chiffres.flatMap(([t, d]) => { const x = document.createElement('dt'), y = document.createElement('dd'); x.textContent = t; y.textContent = d; return [x, y]; }));
-
-  const taille = () => { rendu.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight;
-    // Recentre la scène dans l'espace laissé libre par le panneau.
-    camera.setViewOffset(innerWidth, innerHeight, petit.matches ? 0 : -166, petit.matches ? 70 : 0, innerWidth, innerHeight);
-    camera.updateProjectionMatrix(); dessiner(); };
-  addEventListener('resize', taille); taille();
-  toutPeindre();
-  camera.position.set(150, 3000, 3000);
-  aller(...VUES['Vue d’ensemble'], true);
-  attente.hidden = true;
 }
 
-try { demarrer(await charger()); } catch (e) {
-  console.error(e);
-  attente.hidden = false;
-  attente.textContent = 'Impossible d’afficher la carte : ' + e.message;
+// ---------------------------------------------------------------- choisir un bâtiment
+const marque = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: '#f5b52e', emissive: '#5a3a00' }));
+marque.visible = false; marque.frustumCulled = false; scene.add(marque);
+const USAGES = { apartments: 'Immeuble d’habitation', house: 'Maison', residential: 'Habitation', school: 'École', university: 'Université', hospital: 'Hôpital', mosque: 'Mosquée', church: 'Église', cathedral: 'Cathédrale', hotel: 'Hôtel', commercial: 'Commerces', retail: 'Commerces', office: 'Bureaux', government: 'Administration', public: 'Bâtiment public', industrial: 'Industrie', warehouse: 'Entrepôt', train_station: 'Gare', stadium: 'Stade', roof: 'Auvent', garage: 'Garage' };
+const SRC = ['Hauteur estimée par satellite (Google, 2023).', '', 'Hauteur saisie dans OpenStreetMap.', 'Bâtiment détecté par satellite : son contour est approximatif, comme sa hauteur (Google, 2023).'];
+function choisir(n) {
+  marque.visible = n !== null; $('fiche').hidden = n === null; redessiner();
+  if (n === null) return;
+  const b = D.batiments[n], pos = [], nor = [];
+  volume(b, (x, h, y, nx, nh, ny) => { pos.push(x, h, -y); nor.push(nx, nh, -ny); }, .25);
+  marque.geometry.dispose(); marque.geometry = new THREE.BufferGeometry();
+  marque.geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); marque.geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  const f = $('fiche').lastElementChild, e = (t, s) => { const x = document.createElement(t); x.textContent = s; f.append(x); return x; };
+  f.replaceChildren(); e('h2', b[3] ?? USAGES[b[4]] ?? 'Bâtiment sans nom');
+  if (b[1] === null) e('p', 'Hauteur inconnue. Seul le contour est affiché.');
+  else { e('p', '').append(Object.assign(document.createElement('strong'), { textContent: Math.round(b[1] / 10) + ' m' })); e('p', SRC[b[2]]); }
 }
+let appui;
+renderer.domElement.addEventListener('pointerdown', (e) => { appui = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!appui || Math.hypot(e.clientX - appui[0], e.clientY - appui[1]) > 5 || !bati.visible) return;
+  rayon.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camera);
+  const t = rayon.intersectObject(bati)[0]; choisir(t ? t.object.geometry.ids[t.face.a] : null);
+});
+
+// ---------------------------------------------------------------- déplacements
+let vol = null, sale = true;
+const redessiner = () => { sale = true; };
+/** Vole vers (x, y) ; cap en degrés, inclinaison en degrés depuis la verticale. */
+function aller(x, y, distance, cap = null, incl = null, direct = false) {
+  const s = new THREE.Spherical().setFromVector3(camera.position.clone().sub(controles.target)), arr = new THREE.Vector3(x, alt(x, y), -y);
+  const th = cap === null ? s.theta : -cap * Math.PI / 180, ecart = Math.atan2(Math.sin(th - s.theta), Math.cos(th - s.theta));
+  vol = { t: direct || matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 0, c0: controles.target.clone(), c1: arr, s0: s, s1: new THREE.Spherical(distance, incl === null ? s.phi : Math.max(.001, incl * Math.PI / 180), s.theta + ecart) };
+  redessiner();
+}
+function suivreVol(dt) {
+  if (!vol) return;
+  vol.t = Math.min(1, vol.t + dt / 1.6); const k = vol.t * vol.t * (3 - 2 * vol.t), { s0, s1 } = vol, mix = THREE.MathUtils.lerp;
+  controles.target.lerpVectors(vol.c0, vol.c1, k);
+  const bosse = Math.sin(Math.PI * k) * vol.c0.distanceTo(vol.c1) * .35;
+  camera.position.setFromSpherical(new THREE.Spherical(Math.exp(mix(Math.log(s0.radius), Math.log(s1.radius), k)) + bosse, mix(s0.phi, s1.phi, k), mix(s0.theta, s1.theta, k))).add(controles.target);
+  if (vol.t === 1) vol = null; redessiner();
+}
+controles.addEventListener('start', () => { vol = null; });
+controles.addEventListener('change', redessiner);
+const zoomer = (f) => { const d = camera.position.distanceTo(controles.target); aller(controles.target.x, -controles.target.z, THREE.MathUtils.clamp(d * f, 70, 19000)); };
+$('plus').onclick = () => zoomer(.55); $('moins').onclick = () => zoomer(1.8);
+$('nord').onclick = () => aller(controles.target.x, -controles.target.z, camera.position.distanceTo(controles.target), 0);
+$('incliner').onclick = () => { const plat = controles.getPolarAngle() < .1; aller(controles.target.x, -controles.target.z, camera.position.distanceTo(controles.target), null, plat ? 58 : 0); };
+
+// ---------------------------------------------------------------- recherche
+const lieux = new Map();
+for (const [t, l] of voies) { const m = l[0].p[l[0].p.length >> 1]; lieux.set(t, [m.x, m.y, 420]); }
+for (const [t, x, y] of D.quartiers) lieux.set(t, [x / 10, y / 10, 1500]);
+for (const [t, x, y, a] of D.lieux) lieux.set(t, [x / 10, y / 10, Math.max(380, Math.sqrt(a) * 4)]);
+$('liste').append(...[...lieux.keys()].sort((a, b) => a.localeCompare(b, 'fr')).map((t) => new Option(t, t)));
+const plat = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[’']/g, ' ').trim();
+const index = [...lieux.keys()].map((t) => [plat(t), t]).sort((a, b) => a[0].length - b[0].length);
+function chercher() {
+  const q = plat($('q').value); if (!q) return;
+  const t = (index.find((i) => i[0] === q) ?? index.find((i) => i[0].startsWith(q)) ?? index.find((i) => q.split(/\s+/).every((m) => i[0].includes(m))))?.[1];
+  $('reponse').textContent = t ? '' : 'Aucun nom correspondant dans les données.';
+  if (t) { $('q').value = t; $('q').blur(); aller(...lieux.get(t), null, 55); }
+}
+$('recherche').onsubmit = (e) => { e.preventDefault(); chercher(); };
+$('q').oninput = (e) => { $('reponse').textContent = ''; if (lieux.has(e.target.value) && e.inputType !== 'insertText') chercher(); };
+
+// ---------------------------------------------------------------- réglages
+$('h').oninput = () => { placerSoleil(+$('h').value); redessiner(); };
+$('c-rues').onchange = (e) => { rues.visible = e.target.checked; redessiner(); };
+$('c-bati').onchange = (e) => { bati.visible = e.target.checked; if (!e.target.checked) choisir(null); redessiner(); };
+$('c-noms').onchange = redessiner;
+$('infos').onclick = () => { $('sources').hidden = false; $('sources').querySelector('button').focus(); };
+$('fiche').querySelector('button').onclick = () => choisir(null);
+$('sources').querySelector('button').onclick = () => { $('sources').hidden = true; $('infos').focus(); };
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('sources').hidden = true; choisir(null); } });
+
+// ---------------------------------------------------------------- boucle : on ne redessine que si quelque chose change
+function dimensionner() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); redessiner(); }
+addEventListener('resize', dimensionner);
+const ombreAxe = new THREE.Vector3();
+function preparerVue() {
+  const c = controles.target, sol = alt(c.x, -c.z), mini = alt(camera.position.x, -camera.position.z) + 12;
+  if (camera.position.y < mini) camera.position.y = mini;
+  const d = camera.position.distanceTo(c), haut = camera.position.y;
+  camera.near = Math.max(2, Math.min(haut - 95, d) * .3); camera.far = Math.max(16000, d * 4); camera.updateProjectionMatrix();
+  scene.fog.near = Math.max(1500, d * 1.2); scene.fog.far = Math.max(17000, d * 5);
+  // Ombres nettes là où on regarde : l'emprise suit la distance.
+  const e = THREE.MathUtils.clamp(d * .95, 220, 4200), o = soleil.shadow.camera, pas = 2 * e / soleil.shadow.mapSize.x;
+  ombreAxe.set(Math.round(c.x / pas / 8) * pas * 8, sol, Math.round(c.z / pas / 8) * pas * 8);
+  soleil.target.position.copy(ombreAxe); soleil.position.copy(ombreAxe).addScaledVector(versSoleil, 5000);
+  Object.assign(o, { left: -e, right: e, top: e, bottom: -e, near: 100, far: 10000 }); o.updateProjectionMatrix();
+  soleil.shadow.bias = -.00015; soleil.shadow.normalBias = Math.max(.3, pas * 1.2);
+  $('nord').firstElementChild.style.transform = `rotate(${controles.getAzimuthalAngle()}rad)`;
+  $('incliner').textContent = controles.getPolarAngle() < .1 ? '3D' : '2D';
+}
+let avant = performance.now();
+function image_(t) {
+  const dt = Math.min(.4, (t - avant) / 1000); avant = t;
+  suivreVol(dt); controles.update();
+  if (sale) { sale = false; preparerVue(); renderer.render(scene, camera); ecrire(); }
+  requestAnimationFrame(image_);
+}
+placerSoleil(+$('h').value); dimensionner();
+camera.position.set(0, 100, 100);
+aller(330, 700, innerWidth < 700 ? 1900 : 1500, 20, 60, true);
+suivreVol(1);
+document.body.dataset.etat = 'pret';
+requestAnimationFrame(image_);
+window.carte = { D, aller, choisir, renderer, redessiner, camera, controles, lieux, bati };

@@ -2,54 +2,60 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Dakar à vélo</title>
-<meta name="claude:search" content="Balade à vélo en 3D dans les vraies rues du Plateau, à Dakar. On choisit un lieu ou on clique sur la carte, on pédale au clavier ou au pouce, de jour comme de nuit, entre taxis jaunes et noirs, cars rapides et passants. Jeu de vélo, monde ouvert, ville en 3D dans le navigateur.">
+<title>Dakar 3D</title>
+<meta name="claude:search" content="Carte 3D de Dakar faite de données réelles : image satellite, relief, rues, contours et hauteurs des bâtiments du Plateau, de la Médina et du port. Recherche d’une rue ou d’un lieu, soleil à l’heure choisie.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{"imports":{
   "three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
   "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 </head>
-<body data-mode="attente">
-<canvas id="scene" tabindex="0" aria-label="Vue 3D de Dakar"></canvas>
+<body data-etat="attente">
+<canvas id="scene" tabindex="0" aria-label="Carte 3D de Dakar. Flèches pour se déplacer."></canvas>
+<div id="noms" aria-hidden="true"></div>
 
-<main id="accueil">
-  <h1>Dakar à vélo</h1>
-  <p>Les vraies rues du Plateau, à parcourir en 3D.</p>
-  <div id="attente" role="status"><span id="etape">Chargement…</span><i><b id="barre"></b></i></div>
-  <div id="pret">
-    <div class="ligne"><button id="partir" class="fort">En selle</button><button id="a-carte">Choisir sur la carte</button></div>
-    <div id="lieux" aria-label="Partir d’un lieu"></div>
-    <button id="a-apropos" class="lien">Ce qui est réel, ce qui est imaginé</button>
-  </div>
-</main>
+<form id="recherche" role="search">
+  <h1>Dakar</h1>
+  <input id="q" type="search" list="liste" autocomplete="off" aria-label="Chercher une rue, un lieu, un quartier" placeholder="Rue, lieu, quartier">
+  <datalist id="liste"></datalist>
+  <button>Aller</button>
+  <p id="reponse" role="status"></p>
+</form>
 
-<div id="bord">
-  <div id="plaque"><span id="rue"></span><span><b id="vitesse">0</b> km/h</span></div>
-  <div id="boutons"><button id="b-carte">Carte</button><button id="b-heure">Matin</button><button id="b-vue">Vue</button><button id="b-auto" aria-pressed="false">Promenade auto</button><button id="b-sonnette">Sonnette</button><button id="b-apropos">Infos</button></div>
-  <canvas id="mini" width="300" height="300" aria-label="Plan, ouvrir la carte"></canvas>
-  <div id="pouce" aria-label="Guidon tactile"><i></i></div>
-  <p id="aide"><span class="clavier"><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou flèches pour rouler, <kbd>Maj</kbd> sprint, <kbd>Espace</kbd> saut, <kbd>B</kbd> sonnette, <kbd>C</kbd> vue, <kbd>H</kbd> heure, <kbd>M</kbd> carte, <kbd>P</kbd> promenade auto. Glisser pour regarder, molette pour zoomer.</span><span class="tactile">Poussez le guidon vers le haut pour pédaler, sur les côtés pour tourner. Glissez ailleurs pour regarder.</span></p>
+<div id="vue">
+  <button id="nord" aria-label="Remettre le nord en haut"><svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M11 1l5 10H6z" fill="#c8402f"/><path d="M11 21l5-10H6z" fill="#8b949c"/></svg></button>
+  <button id="plus" aria-label="Rapprocher">+</button>
+  <button id="moins" aria-label="Éloigner">−</button>
+  <button id="incliner">2D</button>
 </div>
 
-<section id="carte" class="volet" hidden aria-label="Carte">
-  <header><h2>Où aller ?</h2><button class="fermer">Fermer</button></header>
-  <form id="recherche"><label for="q">Une rue ou un lieu, ou touchez la carte</label><div><input id="q" list="noms" autocomplete="off"><button class="fort">Aller</button></div><datalist id="noms"></datalist><p id="reponse" role="status"></p></form>
-  <div id="cadre"><canvas id="plan"></canvas></div>
-</section>
+<div id="bas">
+  <label id="soleil"><span>Soleil <output id="heure"></output></span><input id="h" type="range" min="7.5" max="18.5" step="0.25" value="16"></label>
+  <label><input type="checkbox" id="c-rues" checked> Rues</label>
+  <label><input type="checkbox" id="c-noms" checked> Noms</label>
+  <label><input type="checkbox" id="c-bati" checked> Bâtiments</label>
+  <button id="infos" type="button">Sources</button>
+</div>
 
-<section id="apropos" class="volet" hidden aria-label="À propos des données">
-  <header><h2>Ce qui est réel, ce qui est imaginé</h2><button class="fermer">Fermer</button></header>
-  <h3>Vient des données</h3>
-  <p>Le tracé et le nom des rues, les sens uniques, les contours des bâtiments, les lieux nommés, le rivage et une centaine d’arbres. Les hauteurs sont des estimations par satellite de 2023.</p>
-  <h3>Est déduit</h3>
-  <p>La largeur des chaussées et des trottoirs, calculée d’après l’écart entre les façades. Le contour de quelque 1 400 volumes repérés par satellite sans plan précis. Un rez-de-chaussée là où la hauteur est inconnue.</p>
-  <h3>Est imaginé</h3>
-  <p>Les façades, les couleurs, les enseignes, les balcons, l’éclairage, la plupart des arbres, les étals, les voitures et les passants. La circulation est un décor : elle ne dit rien du trafic réel. Le relief n’est pas représenté.</p>
-  <p><a href="carte.html">Voir la carte des données et de leurs manques</a></p>
-  <p class="credit">© contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Overture Maps, Google Open Buildings, Microsoft. Rendu : three.js.</p>
+<aside id="fiche" hidden><button class="fermer" aria-label="Fermer">×</button><div></div></aside>
+
+<section id="sources" hidden aria-label="Sources">
+  <button class="fermer" aria-label="Fermer">×</button>
+  <h2>D’où vient ce que vous voyez</h2>
+  <p>La carte ne montre que des données. Ce qui manque reste vide ou neutre.</p>
+  <dl>
+    <dt>Sol et mer</dt><dd>Image Sentinel-2 du 19 décembre 2026. Un pixel couvre 10 m.</dd>
+    <dt>Bâtiments</dt><dd>Contours OpenStreetMap, Google et Microsoft. Les façades sont en gris clair, faute de données. La couleur d’un toit vient de l’image satellite et se mélange à ses abords.</dd>
+    <dt>Hauteurs</dt><dd>Estimations de Google par satellite, 2023. Un bâtiment de hauteur inconnue est posé à plat sur le sol.</dd>
+    <dt>Rues</dt><dd>Tracés et noms OpenStreetMap. L’épaisseur du trait est un choix de dessin.</dd>
+    <dt>Relief</dt><dd>Estimé d’après Copernicus (30 m), en retirant la hauteur du bâti.</dd>
+    <dt>Limite</dt><dd>Les volumes couvrent le Plateau, la Médina, Fass et une partie du port. Au-delà, seuls l’image et le relief sont affichés.</dd>
+  </dl>
+  <p><a href="donnees.html">Voir les données manquantes sur le Plateau</a></p>
+  <p>© contributeurs <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL), Overture Maps, Google Open Buildings, Microsoft. Contient des données Copernicus Sentinel modifiées 2026 et le modèle Copernicus DEM © DLR e.V. 2010-2014 et © Airbus Defence and Space GmbH 2014-2018, fourni par l’Union européenne et l’ESA.</p>
 </section>
-<script type="module" src="js/balade.js"></script>
+<p id="attente" role="status">Chargement de la carte…</p>
+<script type="module" src="carte.js"></script>
 </body>
 </html>
