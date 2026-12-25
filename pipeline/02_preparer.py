@@ -5,7 +5,7 @@ Règle : aucune valeur inventée. Une hauteur inconnue reste nulle ; du bâti
 détecté sans empreinte est exporté à part, dans « manquants ».
 
 Avec --tout : traite toute l'emprise (Plateau, Médina, Fass, port) et n'écrit que les
-tables intermédiaires utilisées par 03_ville.py.
+tables intermédiaires utilisées par 03_carte.py.
 """
 import json
 import sys
@@ -149,7 +149,7 @@ trous = binary_opening(detecte & ~couvert, np.ones((9, 9)))  # retire les liser�
 manquants = [shape(g).simplify(0.7) for g, v in shapes(trous.astype("uint8"), mask=trous, transform=T)]
 manquants = [m for m in manquants if m.area >= 40]
 
-# Tables intermédiaires pour 03_ville.py
+# Tables intermédiaires pour 03_carte.py
 bat.to_parquet(BRUT / ("batiments_tout.parquet" if TOUT else "batiments.parquet"))
 gpd.GeoDataFrame({"h": [hauteur(m) for m in manquants]}, geometry=manquants, crs=UTM).to_parquet(BRUT / ("manquants_tout.parquet" if TOUT else "manquants.parquet"))
 if TOUT:
